@@ -50,7 +50,13 @@ export function draftThumbnailMaxSizeExceededMessage(): string {
 export const DRAFT_THUMBNAIL_DISALLOWED_TYPE_MESSAGE = 'Only JPG or PNG images are allowed';
 
 /** Platforms that consume the draft-level or per-platform thumbnail on distribute. */
-export const DRAFT_THUMBNAIL_PLATFORMS = ['youtube', 'vimeo', 'facebook', 'sermon_audio'] as const;
+export const DRAFT_THUMBNAIL_PLATFORMS = [
+  'youtube',
+  'vimeo',
+  'facebook',
+  'sermon_audio',
+  'lets_church',
+] as const;
 
 /** Platform id that accepts draft thumbnails on distribute. */
 export type DraftThumbnailPlatform = (typeof DRAFT_THUMBNAIL_PLATFORMS)[number];
@@ -61,6 +67,7 @@ export const DRAFT_THUMBNAIL_PLATFORM_ORDER: DraftThumbnailPlatform[] = [
   'vimeo',
   'facebook',
   'sermon_audio',
+  'lets_church',
 ];
 
 /**

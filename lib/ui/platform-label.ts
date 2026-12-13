@@ -11,6 +11,7 @@ export const PLATFORM_LABELS: Record<ConnectedAccountPlatform, string> = {
   smb: 'SMB / Network Share',
   sermon_audio: 'SermonAudio',
   facebook: 'Facebook',
+  lets_church: "Let's Church",
 };
 
 /**

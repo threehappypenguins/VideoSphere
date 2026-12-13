@@ -21,7 +21,7 @@ Pin a specific tag instead of `latest` when you want controlled rollouts.
 - MongoDB 8 (included in the stack below, or external)
 - [Cloudflare R2](/setup/r2/r2-module) bucket for temporary media staging
 - Platform OAuth credentials — [Google OAuth](/setup/google/google-oauth) (sign-in, YouTube, Google Drive), [Vimeo OAuth](/setup/vimeo/vimeo-oauth), [Facebook OAuth](/setup/facebook/fb-oauth)
-- Per-user connection credentials entered in the app — [SermonAudio API](/setup/sermon-audio/sa-api), SFTP host/auth, SMB share credentials
+- Per-user connection credentials entered in the app — [SermonAudio API](/setup/sermon-audio/sa-api), [Let's Church API](/setup/lets-church/lc-api), SFTP host/auth, SMB share credentials
 - Optional MediaMTX sidecar only if you want RTMP ingest for live audio translation (browser mic works without it)
 
 ## Required Environment Variables

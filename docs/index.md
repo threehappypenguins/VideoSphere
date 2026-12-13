@@ -13,7 +13,7 @@ For homelab or production use — no source checkout required if you use the pub
 5. [Facebook OAuth](/setup/facebook/fb-oauth) — Facebook Page connection for Reels publishing
 6. [Password Recovery](/password-recovery) — reset accounts when SMTP is not configured (CLI, admin links, container access)
 
-After the stack is running, connect platforms under **Profile → Connections** in the app. Setup guides: [Google OAuth](/setup/google/google-oauth), [Vimeo OAuth](/setup/vimeo/vimeo-oauth), [Facebook OAuth](/setup/facebook/fb-oauth), [SermonAudio API](/setup/sermon-audio/sa-api). Optional [live audio translation](/setup/live-translation) (per-user OpenRouter / Groq / GCP keys in **Dashboard → Translation**) can stream captions and spoken translations on a public `/listen/{slug}` page.
+After the stack is running, connect platforms under **Profile → Connections** in the app. Setup guides: [Google OAuth](/setup/google/google-oauth), [Vimeo OAuth](/setup/vimeo/vimeo-oauth), [Facebook OAuth](/setup/facebook/fb-oauth), [SermonAudio API](/setup/sermon-audio/sa-api), [Let's Church API](/setup/lets-church/lc-api). Optional [live audio translation](/setup/live-translation) (per-user OpenRouter / Groq / GCP keys in **Dashboard → Translation**) can stream captions and spoken translations on a public `/listen/{slug}` page.
 
 Want to smoke-test the production image on your machine before going live? See [Local Docker Testing](/local-docker-testing).
 

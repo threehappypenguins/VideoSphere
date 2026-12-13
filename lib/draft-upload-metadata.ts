@@ -31,7 +31,10 @@ import {
   type SmbDraftFields,
   type GoogleDriveDraftFields,
   type FacebookDraftFields,
+  type LetsChurchDraftFields,
+  type LetsChurchLicense,
 } from '@/types';
+import { isLetsChurchLicense } from '@/lib/platforms/lets-church-licenses';
 
 /**
  * Defines the DEFAULT_DRAFT_VISIBILITY constant.
@@ -364,6 +367,40 @@ function normalizeFacebookFields(f: Record<string, unknown>): FacebookDraftField
   };
 }
 
+function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraftFields {
+  const licenseRaw = trimStr(lc.license);
+  const license: LetsChurchLicense | undefined =
+    licenseRaw && isLetsChurchLicense(licenseRaw) ? licenseRaw : undefined;
+  const commentsEnabled =
+    typeof lc.commentsEnabled === 'boolean' ? lc.commentsEnabled : undefined;
+  const downloadsEnabled =
+    typeof lc.downloadsEnabled === 'boolean' ? lc.downloadsEnabled : undefined;
+  const publishedAt = trimStr(lc.publishedAt);
+  const scheduledPublishAt = trimStr(lc.scheduledPublishAt);
+  const seriesId = trimStr(lc.seriesId);
+  const seriesTitle = trimStr(lc.seriesTitle);
+  const speakerId = trimStr(lc.speakerId);
+  const speakerName = trimStr(lc.speakerName);
+  const visibilityOverride = isPlatformUploadVisibility(lc.visibilityOverride)
+    ? lc.visibilityOverride
+    : undefined;
+
+  return {
+    ...normalizePerPlatformTitleDescriptionOverrides(lc),
+    ...normalizeThumbnailOverrideFields(lc),
+    ...(visibilityOverride !== undefined ? { visibilityOverride } : {}),
+    ...(license !== undefined ? { license } : {}),
+    ...(commentsEnabled !== undefined ? { commentsEnabled } : {}),
+    ...(downloadsEnabled !== undefined ? { downloadsEnabled } : {}),
+    ...(publishedAt !== undefined ? { publishedAt } : {}),
+    ...(scheduledPublishAt !== undefined ? { scheduledPublishAt } : {}),
+    ...(seriesId !== undefined ? { seriesId } : {}),
+    ...(seriesTitle !== undefined ? { seriesTitle } : {}),
+    ...(speakerId !== undefined ? { speakerId } : {}),
+    ...(speakerName !== undefined ? { speakerName } : {}),
+  };
+}
+
 function resolveSermonAudioAutoPublishOnProcessed(
   fields: Pick<SermonAudioDraftFields, 'autoPublishOnProcessed' | 'publishTimestamp'> | undefined
 ): boolean {
@@ -470,6 +507,11 @@ export function normalizeDraftPlatforms(value: unknown): DraftPlatforms {
   if (isPlainObject(value.facebook)) {
     const fb = normalizeFacebookFields(value.facebook);
     out.facebook = Object.keys(fb).length > 0 ? fb : undefined;
+  }
+
+  if (isPlainObject(value.lets_church)) {
+    const lc = normalizeLetsChurchFields(value.lets_church);
+    out.lets_church = Object.keys(lc).length > 0 ? lc : undefined;
   }
 
   if (isPlainObject(value.google_drive)) {
@@ -684,6 +726,12 @@ export function mergeDraftPlatforms(base: DraftPlatforms, patch: DraftPlatforms)
   }
   if (patch.sermon_audio !== undefined) {
     next.sermon_audio = { ...base.sermon_audio, ...patch.sermon_audio };
+  }
+  if (patch.lets_church !== undefined) {
+    next.lets_church = { ...base.lets_church, ...patch.lets_church };
+  }
+  if (patch.facebook !== undefined) {
+    next.facebook = { ...base.facebook, ...patch.facebook };
   }
   if (patch.google_drive !== undefined) {
     next.google_drive = { ...base.google_drive, ...patch.google_drive };
@@ -942,6 +990,59 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     next.facebook = applyThumbnailOverridePatch(fb, p);
   }
 
+  if (isPlainObject(patch.lets_church)) {
+    const p = patch.lets_church;
+    const lc = { ...base.lets_church };
+    if ('license' in p) {
+      const lic = typeof p.license === 'string' ? p.license.trim() : '';
+      lc.license = lic && isLetsChurchLicense(lic) ? lic : undefined;
+    }
+    if ('commentsEnabled' in p) {
+      lc.commentsEnabled = typeof p.commentsEnabled === 'boolean' ? p.commentsEnabled : undefined;
+    }
+    if ('downloadsEnabled' in p) {
+      lc.downloadsEnabled =
+        typeof p.downloadsEnabled === 'boolean' ? p.downloadsEnabled : undefined;
+    }
+    if ('publishedAt' in p) {
+      const s = p.publishedAt;
+      lc.publishedAt = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('scheduledPublishAt' in p) {
+      const s = p.scheduledPublishAt;
+      lc.scheduledPublishAt = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('seriesId' in p) {
+      const s = p.seriesId;
+      lc.seriesId = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('seriesTitle' in p) {
+      const s = p.seriesTitle;
+      lc.seriesTitle = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('speakerId' in p) {
+      const s = p.speakerId;
+      lc.speakerId = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('speakerName' in p) {
+      const s = p.speakerName;
+      lc.speakerName = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('titleOverride' in p) {
+      const s = p.titleOverride;
+      lc.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('descriptionOverride' in p) {
+      const s = p.descriptionOverride;
+      lc.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    }
+    if ('visibilityOverride' in p) {
+      const v = p.visibilityOverride;
+      lc.visibilityOverride = isPlatformUploadVisibility(v) ? v : undefined;
+    }
+    next.lets_church = applyThumbnailOverridePatch(lc, p);
+  }
+
   if (isPlainObject(patch.sftp)) {
     const p = patch.sftp;
     const sftp = { ...base.sftp };
@@ -1155,6 +1256,48 @@ export function buildMetadataForPlatform(
       thumbnailContentType,
       facebookVideoState: fb?.videoState,
       facebookScheduledPublishTime: fb?.scheduledPublishTime,
+    };
+  }
+
+  if (platform === 'lets_church') {
+    const lc = draft.platforms.lets_church;
+    const { title, description, tags } = resolveDraftCopyForPlatform(draft, lc);
+    const visibility = resolveVisibilityForPlatform(draft, lc);
+    const { thumbnailR2Key, thumbnailContentType } = resolveThumbnailForPlatform(draft, lc);
+    return {
+      title,
+      description,
+      tags,
+      visibility,
+      thumbnailR2Key,
+      thumbnailContentType,
+      ...(lc?.license ? { letsChurchLicense: lc.license } : {}),
+      ...(typeof lc?.commentsEnabled === 'boolean'
+        ? { letsChurchCommentsEnabled: lc.commentsEnabled }
+        : {}),
+      ...(typeof lc?.downloadsEnabled === 'boolean'
+        ? { letsChurchDownloadsEnabled: lc.downloadsEnabled }
+        : {}),
+      ...(lc?.publishedAt?.trim()
+        ? {
+            letsChurchPublishedAt: (() => {
+              const raw = lc.publishedAt.trim();
+              if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+                // Date-only UI value → start of that local calendar day as ISO for LC.
+                const localMidnight = new Date(`${raw}T00:00:00`);
+                return Number.isNaN(localMidnight.getTime())
+                  ? raw
+                  : localMidnight.toISOString();
+              }
+              return raw;
+            })(),
+          }
+        : {}),
+      ...(lc?.scheduledPublishAt?.trim()
+        ? { letsChurchScheduledPublishAt: lc.scheduledPublishAt.trim() }
+        : {}),
+      ...(lc?.seriesId?.trim() ? { letsChurchSeriesId: lc.seriesId.trim() } : {}),
+      ...(lc?.speakerId?.trim() ? { letsChurchSpeakerId: lc.speakerId.trim() } : {}),
     };
   }
 

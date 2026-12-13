@@ -17,6 +17,8 @@ import {
   platformUploadDocumentJsonForCreateRow,
   type PlatformUploadRowDocumentInput,
 } from '@/lib/platform-upload-document';
+import { UploadJobModel, type UploadJobDocument } from '@/lib/models/UploadJob';
+import { getUploadJobById } from '@/lib/repositories/upload-jobs';
 
 /** Map a MongoDB document to the shared PlatformUpload type. */
 export function rowToPlatformUpload(doc: PlatformUploadDocument): PlatformUpload {
@@ -50,6 +52,9 @@ export function rowToPlatformUpload(doc: PlatformUploadDocument): PlatformUpload
         : null,
     ...(String(doc.platform) === 'sermon_audio'
       ? { sermonAudioAutoPublishOnProcessed: parsed.sermonAudioAutoPublishOnProcessed === true }
+      : {}),
+    ...(String(doc.platform) === 'lets_church' && parsed.letsChurchChannelId
+      ? { letsChurchChannelId: parsed.letsChurchChannelId }
       : {}),
     $createdAt: new Date(doc.createdAt).toISOString(),
     $updatedAt: new Date(doc.updatedAt).toISOString(),
@@ -238,6 +243,86 @@ export async function getPlatformUploadsByJob(uploadJobId: string): Promise<Plat
   }
 
   return uploads;
+}
+
+/**
+ * Finds a Let's Church platform upload owned by `userId` for the given LC upload id.
+ * Used so speaker-label history can resolve the channel captured at distribute time.
+ * @param userId - Authenticated VideoSphere user id.
+ * @param platformVideoId - Let's Church upload id stored on the platform_upload row.
+ * @returns Matching platform upload, or `null` when none is owned by the user.
+ */
+export async function findOwnedLetsChurchPlatformUploadByVideoId(
+  userId: string,
+  platformVideoId: string
+): Promise<PlatformUpload | null> {
+  const videoId = platformVideoId.trim();
+  if (!userId.trim() || !videoId) return null;
+
+  await connectToDatabase();
+
+  const docs = await PlatformUploadModel.find({
+    platform: 'lets_church',
+    platformVideoId: videoId,
+  })
+    .sort({ createdAt: -1 })
+    .limit(25)
+    .lean<PlatformUploadDocument[]>();
+
+  for (const doc of docs) {
+    const job = await getUploadJobById(String(doc.uploadJobId));
+    if (job?.userId === userId) {
+      return rowToPlatformUpload(doc);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Whether the user has any Let's Church platform upload that used `channelId`.
+ * Walks all of the user's upload jobs (paged) so older history remains remappable
+ * after reconnecting to a different channel — not capped to a global recent window.
+ * @param userId - Authenticated VideoSphere user id.
+ * @param channelId - Let's Church channel id to match against stored snapshots.
+ * @returns `true` when at least one owned LC upload used this channel.
+ */
+export async function userOwnsLetsChurchUploadForChannel(
+  userId: string,
+  channelId: string
+): Promise<boolean> {
+  const channel = channelId.trim();
+  if (!userId.trim() || !channel) return false;
+
+  await connectToDatabase();
+
+  const pageSize = 100;
+  let offset = 0;
+
+  while (true) {
+    const jobs = await UploadJobModel.find({ userId })
+      .select({ _id: 1 })
+      .sort({ createdAt: -1 })
+      .skip(offset)
+      .limit(pageSize)
+      .lean<Pick<UploadJobDocument, '_id'>[]>();
+
+    if (jobs.length === 0) return false;
+
+    const jobIds = jobs.map((job) => String(job._id));
+    const docs = await PlatformUploadModel.find({
+      platform: 'lets_church',
+      uploadJobId: { $in: jobIds },
+    }).lean<PlatformUploadDocument[]>();
+
+    for (const doc of docs) {
+      const parsed = platformUploadDocumentFromRow({ document: doc.document });
+      if (parsed.letsChurchChannelId?.trim() === channel) return true;
+    }
+
+    if (jobs.length < pageSize) return false;
+    offset += pageSize;
+  }
 }
 
 const STALE_PLATFORM_UPLOAD_STATUSES: readonly PlatformUploadStatus[] = ['pending', 'uploading'];

@@ -60,6 +60,10 @@ import {
   uploadToSermonAudio,
 } from '@/lib/platforms/sermon-audio';
 import { sermonAudioCrossPublishHasActiveSelection } from '@/lib/platforms/sermon-audio-cross-publish';
+import {
+  attributeLetsChurchSpeakersAfterTranscript,
+  uploadToLetsChurch,
+} from '@/lib/platforms/lets-church';
 import { latestPlatformUploadsPerPlatform } from '@/lib/utils/platform-uploads';
 import {
   isPlatformUploadDistributionComplete,
@@ -113,11 +117,18 @@ async function runUploadWithDeadline<T>(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Optional distribute-time fields beyond the draft snapshot. */
+export interface DistributeCreatePlatformUploadOptions {
+  /** Let's Church channel id from the connected account at distribute/retry time. */
+  letsChurchChannelId?: string;
+}
+
 /** Build the input needed to create a platform_upload row from a draft + platform. */
 export function distributeCreatePlatformUploadInput(
   uploadJobId: string,
   draft: Draft,
-  platform: ConnectedAccountPlatform
+  platform: ConnectedAccountPlatform,
+  options?: DistributeCreatePlatformUploadOptions
 ): CreatePlatformUploadInput {
   const meta = buildMetadataForPlatform(draft, platform);
   return {
@@ -149,6 +160,9 @@ export function distributeCreatePlatformUploadInput(
           sermonAudioAutoPublishOnProcessed:
             meta.autoPublishOnProcessed === true || meta.publishTimestamp !== undefined,
         }
+      : {}),
+    ...(platform === 'lets_church' && options?.letsChurchChannelId?.trim()
+      ? { letsChurchChannelId: options.letsChurchChannelId.trim() }
       : {}),
   };
 }
@@ -214,6 +228,106 @@ async function persistSermonAudioAutoPublishFailure(
  * Immediate failures (e.g. missing API key) are awaited so rows leave `unpublished` before the
  * caller continues; long-running poll/publish work remains detached (see inline note below).
  */
+function letsChurchSpeakerAttributionErrorMessage(err: unknown): string {
+  if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
+    const code =
+      'code' in err && typeof err.code === 'string' && err.code.trim() ? err.code.trim() : null;
+    return code ? `${code}: ${err.message}` : err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Builds transcriptReady → primary-speaker / speaker-labels tasks for Let's Church rows.
+ * File upload is already `completed`; attribution failures are logged and appended to
+ * errorMessage without flipping status back to failed.
+ *
+ * Callers must keep these promises in the `after()` / `runDistributionInBackground`
+ * lifecycle (await via {@link Promise.allSettled}) so serverless hosts that freeze when
+ * that callback resolves do not drop a multi-minute poll. This is not a durable queue:
+ * deploys/crashes can still lose in-flight attribution (same class of risk as
+ * SermonAudio auto-publish); remap from upload history remains available.
+ * @param jobId - Upload job id for log correlation.
+ * @param attemptResults - Platform upload rows from this distribution attempt.
+ * @param metadataByPlatformId - Merged metadata keyed by platform upload id.
+ * @param lcCredsByPlatformUploadId - API key + channel captured during upload.
+ * @returns In-flight attribution promises (may be empty).
+ */
+function collectLetsChurchSpeakerAttributionTasks(
+  jobId: string,
+  attemptResults: PlatformUpload[],
+  metadataByPlatformId: Map<string, PlatformUploadMetadata>,
+  lcCredsByPlatformUploadId: ReadonlyMap<string, { apiKey: string; channelId: string }>
+): Promise<void>[] {
+  const tasks: Promise<void>[] = [];
+
+  for (const upload of attemptResults) {
+    if (upload.platform !== 'lets_church' || upload.status !== 'completed') {
+      continue;
+    }
+
+    const meta = metadataByPlatformId.get(upload.id);
+    const speakerId = meta?.letsChurchSpeakerId?.trim();
+    if (!speakerId) continue;
+
+    const uploadId = upload.platformVideoId.trim();
+    if (!uploadId) continue;
+
+    const creds = lcCredsByPlatformUploadId.get(upload.id);
+    if (!creds?.apiKey || !creds.channelId) {
+      console.warn(
+        `[distribute] Skipping Let's Church speaker attribution for platform_upload ${upload.id} (job ${jobId}): credentials not captured during upload.`
+      );
+      continue;
+    }
+
+    const apiKey = creds.apiKey;
+    const channelId = creds.channelId;
+    const platformUploadId = upload.id;
+    const existingError = upload.errorMessage?.trim();
+    const platformUrl = upload.platformUrl || undefined;
+
+    tasks.push(
+      (async () => {
+        try {
+          await attributeLetsChurchSpeakersAfterTranscript({
+            apiKey,
+            channelId,
+            uploadId,
+            speakerId,
+          });
+          console.log(
+            `[distribute] Let's Church upload ${uploadId} speaker attribution completed (job ${jobId}, platform_upload ${platformUploadId})`
+          );
+        } catch (err) {
+          const detail = letsChurchSpeakerAttributionErrorMessage(err);
+          console.error(
+            `[distribute] Let's Church speaker attribution failed for platform_upload ${platformUploadId} (job ${jobId}, upload ${uploadId}):`,
+            err
+          );
+          try {
+            const note = `Speaker attribution failed: ${detail}`;
+            await updatePlatformUploadStatus(
+              platformUploadId,
+              'completed',
+              uploadId,
+              platformUrl,
+              existingError ? `${existingError}; ${note}` : note
+            );
+          } catch (updateErr) {
+            console.error(
+              `[distribute] Could not persist Let's Church speaker attribution failure for platform_upload ${platformUploadId}:`,
+              updateErr
+            );
+          }
+        }
+      })()
+    );
+  }
+
+  return tasks;
+}
+
 async function startSermonAudioAutoPublishForSuccessfulUploads(
   jobId: string,
   attemptResults: PlatformUpload[],
@@ -405,6 +519,7 @@ async function runSinglePlatformUpload(
   platformUpload: PlatformUpload,
   metadata: PlatformUploadMetadata,
   saApiKeyByPlatformUploadId: Map<string, string>,
+  lcCredsByPlatformUploadId: Map<string, { apiKey: string; channelId: string }>,
   sharedBackupMetadataSession: SharedBackupMetadataSession | null
 ): Promise<void> {
   try {
@@ -440,6 +555,13 @@ async function runSinglePlatformUpload(
 
     if (platformUpload.platform === 'sermon_audio') {
       saApiKeyByPlatformUploadId.set(platformUpload.id, tokens.accessToken);
+    }
+
+    if (platformUpload.platform === 'lets_church') {
+      lcCredsByPlatformUploadId.set(platformUpload.id, {
+        apiKey: tokens.accessToken,
+        channelId: connectedAccount.platformUserId.trim(),
+      });
     }
 
     // Each attempt opens a new R2 GetObject stream so uploads stay parallel-safe and
@@ -659,6 +781,18 @@ async function runSinglePlatformUpload(
           contentType,
           metadata,
           tokens,
+          signal,
+        });
+      }
+
+      if (platformUpload.platform === 'lets_church') {
+        return uploadToLetsChurch({
+          videoStream: stream,
+          contentLength,
+          contentType,
+          metadata,
+          tokens: { accessToken: tokens.accessToken },
+          channelId: connectedAccount.platformUserId,
           signal,
         });
       }
@@ -925,7 +1059,9 @@ export async function runDistributionInBackground(
   const attemptPlatformUploadIds = new Set(platformUploads.map((p) => p.id));
   const subsetRetry = options?.subsetRetry === true;
   const saApiKeyByPlatformUploadId = new Map<string, string>();
+  const lcCredsByPlatformUploadId = new Map<string, { apiKey: string; channelId: string }>();
   let sharedBackupMetadataSession: SharedBackupMetadataSession | null = null;
+  let lcSpeakerAttributionTasks: Promise<void>[] = [];
   try {
     sharedBackupMetadataSession = await createSharedBackupMetadataSessionForJob(
       r2ObjectKey,
@@ -944,6 +1080,7 @@ export async function runDistributionInBackground(
           platformUpload,
           meta,
           saApiKeyByPlatformUploadId,
+          lcCredsByPlatformUploadId,
           sharedBackupMetadataSession
         );
       })
@@ -957,6 +1094,15 @@ export async function runDistributionInBackground(
       attemptResults,
       metadataByPlatformId,
       saApiKeyByPlatformUploadId
+    );
+
+    // Start now so polling overlaps job/R2 finalization; await in `finally` so `after()`
+    // keeps the invocation alive until attribution settles.
+    lcSpeakerAttributionTasks = collectLetsChurchSpeakerAttributionTasks(
+      jobId,
+      attemptResults,
+      metadataByPlatformId,
+      lcCredsByPlatformUploadId
     );
 
     const foundAttemptIds = new Set(attemptResults.map((u) => u.id));
@@ -1056,6 +1202,10 @@ export async function runDistributionInBackground(
     });
   } finally {
     saApiKeyByPlatformUploadId.clear();
+    lcCredsByPlatformUploadId.clear();
     await sharedBackupMetadataSession?.dispose();
+    if (lcSpeakerAttributionTasks.length > 0) {
+      await Promise.allSettled(lcSpeakerAttributionTasks);
+    }
   }
 }

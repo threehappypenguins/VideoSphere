@@ -91,6 +91,20 @@ export async function refreshTokenIfNeeded(
     };
   }
 
+  if (account.platform === 'lets_church') {
+    const apiKey = account.accessToken.trim();
+    if (!apiKey) {
+      throw new Error(
+        "Let's Church API key is missing. Reconnect your Let's Church account to continue."
+      );
+    }
+    return {
+      accessToken: apiKey,
+      refreshToken: account.refreshToken,
+      tokenExpiry: account.tokenExpiry,
+    };
+  }
+
   if (!options?.force && !tokenNeedsRefresh(account.tokenExpiry, Date.now(), account.accessToken)) {
     return {
       accessToken: account.accessToken,

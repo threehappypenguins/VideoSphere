@@ -4,6 +4,7 @@ import {
   runDistributionInBackground,
 } from '@/lib/api/distribute';
 import { buildMetadataForPlatform } from '@/lib/draft-upload-metadata';
+import { getConnectedLetsChurchChannelId } from '@/lib/platforms/lets-church-api';
 import { getDraftById } from '@/lib/repositories/drafts';
 import { ensurePlatformUploadsForJobTargets } from '@/lib/repositories/platform-uploads';
 import { getUploadJobById, updateUploadJobStatus } from '@/lib/repositories/upload-jobs';
@@ -71,10 +72,17 @@ export async function finalizeUploadJobAndDistribute(
     throw new UploadJobMissingR2KeyError(jobId);
   }
 
+  const letsChurchChannelId = targetPlatforms.includes('lets_church')
+    ? await getConnectedLetsChurchChannelId(userId)
+    : undefined;
+  const createOptions = letsChurchChannelId ? { letsChurchChannelId } : undefined;
+
   // Create platform_upload rows before advancing to distributing so a failure
   // here leaves the job in pending (retryable), not stuck in distributing.
   const platformUploads = await ensurePlatformUploadsForJobTargets(
-    targetPlatforms.map((platform) => distributeCreatePlatformUploadInput(jobId, draft, platform))
+    targetPlatforms.map((platform) =>
+      distributeCreatePlatformUploadInput(jobId, draft, platform, createOptions)
+    )
   );
 
   const updated = await updateUploadJobStatus(jobId, 'distributing', null);

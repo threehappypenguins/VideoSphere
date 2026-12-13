@@ -12,9 +12,16 @@ import {
   distributeCreatePlatformUploadInput,
   runDistributionInBackground,
 } from '@/lib/api/distribute';
+import { getConnectedLetsChurchChannelId } from '@/lib/platforms/lets-church-api';
 import { latestPlatformUploadsPerPlatform } from '@/lib/utils/platform-uploads';
 import type { ConnectedAccountPlatform } from '@/types';
 import { CONNECTED_ACCOUNT_PLATFORMS } from '@/types';
+
+/**
+ * Allow long Let's Church transcriptReady polling inside `after()` on hosts that honor
+ * route segment config (poll budget is ~60 minutes).
+ */
+export const maxDuration = 3600;
 
 const CONNECTED_PLATFORM_SET = new Set<string>(CONNECTED_ACCOUNT_PLATFORMS);
 
@@ -163,9 +170,14 @@ export async function POST(
       );
     }
 
+    const letsChurchChannelId = platformsToRetry.includes('lets_church')
+      ? await getConnectedLetsChurchChannelId(userId)
+      : undefined;
+    const createOptions = letsChurchChannelId ? { letsChurchChannelId } : undefined;
+
     const platformUploads = await ensurePlatformUploadsForJobTargets(
       platformsToRetry.map((platform) =>
-        distributeCreatePlatformUploadInput(job.id, draft, platform)
+        distributeCreatePlatformUploadInput(job.id, draft, platform, createOptions)
       )
     );
 

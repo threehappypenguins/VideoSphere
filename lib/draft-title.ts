@@ -14,6 +14,7 @@ export const DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER = [
   'vimeo',
   'sermon_audio',
   'facebook',
+  'lets_church',
 ] as const satisfies readonly ConnectedAccountPlatform[];
 
 /**

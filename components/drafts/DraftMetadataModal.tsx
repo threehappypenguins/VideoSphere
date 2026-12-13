@@ -53,6 +53,12 @@ import { SermonAudioSpeakerCombobox } from '@/components/drafts/SermonAudioSpeak
 import { SermonAudioCrossPublishFields } from '@/components/drafts/SermonAudioCrossPublishFields';
 import { SermonAudioSeriesCombobox } from '@/components/drafts/SermonAudioSeriesCombobox';
 import { SermonAudioBibleReferencesField } from '@/components/drafts/SermonAudioBibleReferencesField';
+import { LetsChurchSpeakerCombobox } from '@/components/drafts/LetsChurchSpeakerCombobox';
+import { LetsChurchSeriesCombobox } from '@/components/drafts/LetsChurchSeriesCombobox';
+import {
+  LETS_CHURCH_LICENSES,
+  LETS_CHURCH_LICENSE_LABELS,
+} from '@/lib/platforms/lets-church-licenses';
 import { YouTubePlaylistCombobox } from '@/components/drafts/YouTubePlaylistCombobox';
 import { SearchableSelect } from '@/components/drafts/SearchableSelect';
 import { VimeoCategoryPicker } from '@/components/drafts/VimeoCategoryPicker';
@@ -111,6 +117,7 @@ import type {
   VimeoVideoLicense,
   YouTubeDraftFields,
   FacebookDraftFields,
+  LetsChurchDraftFields,
   YoutubeImportJob,
 } from '@/types';
 import {
@@ -230,7 +237,7 @@ function comparePlatformsByPreference(
   return a.localeCompare(b);
 }
 
-const OVERRIDE_PLATFORMS = ['youtube', 'vimeo', 'sermon_audio', 'facebook'] as const;
+const OVERRIDE_PLATFORMS = ['youtube', 'vimeo', 'sermon_audio', 'facebook', 'lets_church'] as const;
 
 type OverridePlatform = (typeof OVERRIDE_PLATFORMS)[number];
 
@@ -248,13 +255,14 @@ const OVERRIDE_PLATFORM_ORDER: OverridePlatform[] = [
   'vimeo',
   'sermon_audio',
   'facebook',
+  'lets_church',
 ];
 
-const PRIVACY_PLATFORMS = ['youtube', 'vimeo'] as const;
+const PRIVACY_PLATFORMS = ['youtube', 'vimeo', 'lets_church'] as const;
 
 type PrivacyPlatform = (typeof PRIVACY_PLATFORMS)[number];
 
-const PRIVACY_PLATFORM_ORDER: PrivacyPlatform[] = ['youtube', 'vimeo'];
+const PRIVACY_PLATFORM_ORDER: PrivacyPlatform[] = ['youtube', 'vimeo', 'lets_church'];
 
 const BACKUP_TARGET_PLATFORMS: ConnectedAccountPlatform[] = ['google_drive', 'sftp', 'smb'];
 
@@ -407,7 +415,68 @@ function uploadFieldFocusId(field: DraftUploadFieldKey): string | null {
   if (field === 'sermon_audio.preachDate') return 'draft-sermon-audio-preach-date';
   if (field === 'sermon_audio.eventType') return 'draft-sermon-audio-event-type';
   if (field === 'sermon_audio.languageCode') return 'draft-sermon-audio-language';
+  if (field === 'lets_church.speakerId') return 'draft-lets-church-speaker';
   return null;
+}
+
+/** Converts an ISO date-time string to a `datetime-local` input value (local time). */
+function isoToDatetimeLocalValue(iso: string | undefined): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Converts a `datetime-local` input value (local time) to an ISO string, or undefined when empty/invalid. */
+function datetimeLocalValueToIso(local: string): string | undefined {
+  if (!local) return undefined;
+  const date = new Date(local);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/**
+ * Returns a `YYYY-MM-DD` value for a date input from a stored ISO or date-only string.
+ * @param value - Stored publish date (`YYYY-MM-DD` or ISO date-time).
+ * @returns Date input value, or empty string when unset/invalid.
+ */
+function toDateInputValue(value: string | undefined): string {
+  if (!value?.trim()) return '';
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/**
+ * Normalizes a date input value to `YYYY-MM-DD`, or undefined when empty/invalid.
+ * @param local - Value from `<input type="date">`.
+ * @returns Date-only string, or undefined.
+ */
+function dateInputValueToStored(local: string): string | undefined {
+  const trimmed = local.trim();
+  if (!trimmed) return undefined;
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** Human-readable local time zone name for schedule help text (e.g. "Atlantic Standard Time"). */
+function localTimeZoneDisplayName(): string {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'long' }).formatToParts(
+      new Date()
+    );
+    return parts.find((part) => part.type === 'timeZoneName')?.value ?? getLocalTimeZone();
+  } catch {
+    return getLocalTimeZone();
+  }
+}
+
+/** Default `datetime-local` value for Let's Church schedule mode (local next default slot). */
+function defaultLetsChurchScheduleLocalValue(): string {
+  const tz = getLocalTimeZone();
+  return `${getDefaultScheduleDate(tz)}T${getDefaultScheduleTime(tz)}`;
 }
 
 function SharedMetadataCheckbox({
@@ -640,6 +709,16 @@ export function DraftMetadataModal({
   const [saScheduleTime, setSaScheduleTime] = useState('');
   const [saScheduleTimeZone, setSaScheduleTimeZone] = useState('');
   const saScheduleInitializedRef = useRef(false);
+  const [letsChurchPublishMode, setLetsChurchPublishMode] = useState<'now' | 'schedule'>('now');
+  const [letsChurchPublishModeDraftId, setLetsChurchPublishModeDraftId] = useState<string | null>(
+    null
+  );
+  if (draftId !== letsChurchPublishModeDraftId) {
+    setLetsChurchPublishModeDraftId(draftId);
+    setLetsChurchPublishMode(
+      value?.platforms.lets_church?.scheduledPublishAt ? 'schedule' : 'now'
+    );
+  }
   const supportedTimeZones = useMemo(() => getSupportedTimeZones(), []);
   const [youtubeLanguages, setYoutubeLanguages] = useState<Array<{ id: string; name: string }>>([]);
   const [youtubeCategories, setYoutubeCategories] = useState<Array<{ id: string; title: string }>>(
@@ -832,6 +911,10 @@ export function DraftMetadataModal({
       sermon_audio:
         editor.platforms.sermon_audio !== undefined
           ? { ...editor.platforms.sermon_audio }
+          : undefined,
+      lets_church:
+        editor.platforms.lets_church !== undefined
+          ? { ...editor.platforms.lets_church }
           : undefined,
     },
     ...(editor.thumbnailR2Key !== undefined ? { thumbnailR2Key: editor.thumbnailR2Key } : {}),
@@ -1676,6 +1759,16 @@ export function DraftMetadataModal({
     [selectedPrivacyPlatforms, vimeoSupportsUnlisted]
   );
 
+  const letsChurchVisibilityOptions = useMemo(
+    () =>
+      visibilityOptionsForPrivacyUi({
+        scope: 'lets_church',
+        vimeoSupportsUnlisted,
+        selectedPrivacyPlatforms,
+      }),
+    [selectedPrivacyPlatforms, vimeoSupportsUnlisted]
+  );
+
   useEffect(() => {
     if (!value || vimeoSupportsUnlisted !== false) {
       return;
@@ -1740,6 +1833,7 @@ export function DraftMetadataModal({
   const showYouTubeFields = value?.targets.includes('youtube') ?? false;
   const showVimeoFields = value?.targets.includes('vimeo') ?? false;
   const showFacebookFields = value?.targets.includes('facebook') ?? false;
+  const showLetsChurchFields = value?.targets.includes('lets_church') ?? false;
   const showBackupFileNameFields = value?.targets.some(isBackupTarget) ?? false;
   const backupNaming = normalizeBackupFileNameSettings(value?.backupNaming);
   const effectiveBackupDatePrefix = backupNaming.datePrefixDate ?? todayCalendarDateString();
@@ -1772,8 +1866,13 @@ export function DraftMetadataModal({
     });
   }, [value, backupNaming, backupPreviewTitle, effectiveBackupDatePrefix, videoFile]);
   const showPlatformSectionHeaders =
-    [showYouTubeFields, showVimeoFields, showSermonAudioFields, showFacebookFields].filter(Boolean)
-      .length >= 2;
+    [
+      showYouTubeFields,
+      showVimeoFields,
+      showSermonAudioFields,
+      showFacebookFields,
+      showLetsChurchFields,
+    ].filter(Boolean).length >= 2;
   const showDraftThumbnailUpload = value != null && showDraftThumbnailUploadSection(value.targets);
   const selectedThumbnailPlatforms = useMemo(() => {
     if (!value) return [] as DraftThumbnailPlatform[];
@@ -1797,6 +1896,7 @@ export function DraftMetadataModal({
   const youtubeIsShort = youtubeFields?.isShort ?? false;
   const vimeoFields = value?.platforms.vimeo;
   const facebookFields = value?.platforms.facebook;
+  const letsChurchFields = value?.platforms.lets_church;
   const sermonAudioEffectiveTitleText = value
     ? sermonAudioEffectiveTitle(value, showPerPlatformTitle)
     : '';
@@ -2173,6 +2273,29 @@ export function DraftMetadataModal({
         platforms: {
           ...value.platforms,
           facebook: Object.keys(current).length > 0 ? (current as FacebookDraftFields) : undefined,
+        },
+      });
+    },
+    [onChange, value]
+  );
+
+  const updateLetsChurchFields = useCallback(
+    (patch: Partial<LetsChurchDraftFields>) => {
+      if (!value) return;
+      const current: Record<string, unknown> = { ...(value.platforms.lets_church ?? {}) };
+      for (const [key, fieldValue] of Object.entries(patch)) {
+        if (fieldValue === undefined) {
+          delete current[key];
+        } else {
+          current[key] = fieldValue;
+        }
+      }
+      onChange({
+        ...value,
+        platforms: {
+          ...value.platforms,
+          lets_church:
+            Object.keys(current).length > 0 ? (current as LetsChurchDraftFields) : undefined,
         },
       });
     },
@@ -4462,6 +4585,201 @@ export function DraftMetadataModal({
     </>
   );
 
+  const letsChurchPlatformFieldsSection = (
+    <>
+      <div>
+        <label htmlFor="draft-lets-church-speaker" className="text-sm font-medium text-foreground">
+          Speaker
+          <RequiredFieldMarker />
+        </label>
+        <LetsChurchSpeakerCombobox
+          id="draft-lets-church-speaker"
+          speakerName={letsChurchFields?.speakerName ?? ''}
+          speakerId={letsChurchFields?.speakerId}
+          required
+          onSpeakerChange={(next) => {
+            clearUploadFieldError('lets_church.speakerId');
+            updateLetsChurchFields({
+              speakerId: next.speakerId,
+              speakerName: next.speakerName,
+            });
+          }}
+          invalid={uploadFieldErrors.has('lets_church.speakerId')}
+          className={fieldBorderClass('lets_church.speakerId')}
+        />
+      </div>
+      <div>
+        <label htmlFor="draft-lets-church-series" className="text-sm font-medium text-foreground">
+          Series
+        </label>
+        <LetsChurchSeriesCombobox
+          id="draft-lets-church-series"
+          seriesTitle={letsChurchFields?.seriesTitle ?? ''}
+          seriesId={letsChurchFields?.seriesId}
+          onSeriesChange={(next) =>
+            updateLetsChurchFields({
+              seriesId: next?.seriesId,
+              seriesTitle: next?.seriesTitle,
+            })
+          }
+          className={fieldBorderClass('lets_church.seriesId')}
+        />
+      </div>
+      <div>
+        <label htmlFor="draft-lets-church-license" className="text-sm font-medium text-foreground">
+          License
+        </label>
+        <Select
+          value={letsChurchFields?.license ?? 'STANDARD'}
+          onValueChange={(next) =>
+            updateLetsChurchFields({ license: next as LetsChurchDraftFields['license'] })
+          }
+        >
+          <SelectTrigger
+            id="draft-lets-church-license"
+            className={cn(
+              fieldBorderClass('lets_church.license'),
+              'mt-1 flex h-10 items-center justify-between text-left'
+            )}
+          >
+            <SelectValue placeholder="Select license" />
+          </SelectTrigger>
+          <SelectContent>
+            {LETS_CHURCH_LICENSES.map((license) => (
+              <SelectItem key={license} value={license}>
+                {LETS_CHURCH_LICENSE_LABELS[license]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-foreground" id="draft-lets-church-publish-label">
+          Publish
+        </p>
+        <div
+          role="group"
+          aria-labelledby="draft-lets-church-publish-label"
+          className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={letsChurchPublishMode === 'now'}
+            onClick={() => {
+              setLetsChurchPublishMode('now');
+              updateLetsChurchFields({ scheduledPublishAt: undefined });
+            }}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              letsChurchPublishMode === 'now'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            Now
+          </button>
+          <button
+            type="button"
+            aria-pressed={letsChurchPublishMode === 'schedule'}
+            onClick={() => {
+              setLetsChurchPublishMode('schedule');
+              const nextSchedule =
+                letsChurchFields?.scheduledPublishAt ??
+                datetimeLocalValueToIso(defaultLetsChurchScheduleLocalValue());
+              updateLetsChurchFields({
+                publishedAt: undefined,
+                scheduledPublishAt: nextSchedule,
+              });
+            }}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              letsChurchPublishMode === 'schedule'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            Schedule
+          </button>
+        </div>
+        {letsChurchPublishMode === 'now' ? (
+          <div>
+            <label
+              htmlFor="draft-lets-church-published-at"
+              className="text-sm font-medium text-foreground"
+            >
+              Published Date
+            </label>
+            <input
+              id="draft-lets-church-published-at"
+              type="date"
+              value={toDateInputValue(letsChurchFields?.publishedAt)}
+              onChange={(event) =>
+                updateLetsChurchFields({ publishedAt: dateInputValueToStored(event.target.value) })
+              }
+              className={fieldBorderClass('lets_church.publishedAt')}
+            />
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="draft-lets-church-scheduled-publish-at"
+              className="text-sm font-medium text-foreground"
+            >
+              Goes live at
+              <RequiredFieldMarker />
+            </label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Stays private until then, and its published date is set to this time. Times are in
+              your local time ({localTimeZoneDisplayName()}).
+            </p>
+            <input
+              id="draft-lets-church-scheduled-publish-at"
+              type="datetime-local"
+              required
+              value={isoToDatetimeLocalValue(letsChurchFields?.scheduledPublishAt)}
+              onChange={(event) =>
+                updateLetsChurchFields({
+                  scheduledPublishAt: datetimeLocalValueToIso(event.target.value),
+                })
+              }
+              className={cn(fieldBorderClass('lets_church.scheduledPublishAt'), 'mt-1')}
+            />
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          id="draft-lets-church-comments-enabled"
+          type="checkbox"
+          checked={letsChurchFields?.commentsEnabled ?? true}
+          onChange={(event) => updateLetsChurchFields({ commentsEnabled: event.target.checked })}
+          className="h-4 w-4 rounded border-border"
+        />
+        <label
+          htmlFor="draft-lets-church-comments-enabled"
+          className="text-sm font-medium text-foreground"
+        >
+          Comments enabled
+        </label>
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          id="draft-lets-church-downloads-enabled"
+          type="checkbox"
+          checked={letsChurchFields?.downloadsEnabled ?? true}
+          onChange={(event) => updateLetsChurchFields({ downloadsEnabled: event.target.checked })}
+          className="h-4 w-4 rounded border-border"
+        />
+        <label
+          htmlFor="draft-lets-church-downloads-enabled"
+          className="text-sm font-medium text-foreground"
+        >
+          Downloads enabled
+        </label>
+      </div>
+    </>
+  );
+
   const renderUploadHistorySection = (
     panelIdPrefix: string,
     historyExpanded: boolean,
@@ -5153,7 +5471,7 @@ export function DraftMetadataModal({
                       <SharedMetadataCheckbox
                         checked={usesSharedVisibilityGlobally}
                         onChange={setUseSharedVisibility}
-                        hint="When checked, YouTube and Vimeo share one privacy setting. Uncheck to set privacy per platform."
+                        hint="When checked, selected platforms share one privacy setting. Uncheck to set privacy per platform."
                       />
                     ) : null}
                   </div>
@@ -5207,7 +5525,9 @@ export function DraftMetadataModal({
                               <SelectContent>
                                 {(platform === 'youtube'
                                   ? youtubeVisibilityOptions
-                                  : vimeoVisibilityOptions
+                                  : platform === 'lets_church'
+                                    ? letsChurchVisibilityOptions
+                                    : vimeoVisibilityOptions
                                 ).map((option) => (
                                   <SelectItem key={option.value} value={option.value}>
                                     {option.label}
@@ -5465,6 +5785,9 @@ export function DraftMetadataModal({
               {mergePlatformFieldsIntoMetadataCard && showFacebookFields
                 ? facebookPlatformFieldsSection
                 : null}
+              {mergePlatformFieldsIntoMetadataCard && showLetsChurchFields
+                ? letsChurchPlatformFieldsSection
+                : null}
             </DraftModalCard>
             {!mergePlatformFieldsIntoMetadataCard && showYouTubeFields ? (
               <DraftModalCard
@@ -5508,6 +5831,17 @@ export function DraftMetadataModal({
                 }
               >
                 {facebookPlatformFieldsSection}
+              </DraftModalCard>
+            ) : null}
+            {!mergePlatformFieldsIntoMetadataCard && showLetsChurchFields ? (
+              <DraftModalCard
+                header={
+                  showPlatformSectionHeaders ? (
+                    <PlatformSectionHeader platform="lets_church" />
+                  ) : undefined
+                }
+              >
+                {letsChurchPlatformFieldsSection}
               </DraftModalCard>
             ) : null}
             {showDraftThumbnailUpload ? (

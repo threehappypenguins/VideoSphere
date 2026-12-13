@@ -19,12 +19,7 @@ import { revalidatePath } from 'next/cache';
 import { isTokenDecryptError } from '@/lib/crypto/token-encryption';
 import { getCurrentUserIdFromCookies } from '@/lib/auth/get-current-user-id-from-cookies';
 import { getConnectedAccountsWithHealth } from '@/lib/platforms/connected-accounts-health';
-import {
-  isSermonAudioConnectionReady,
-  isSftpConnectionReady,
-  isSmbConnectionReady,
-  resolveConnectionStatus,
-} from '@/lib/platforms/connection-status';
+import { resolveConnectionStatus } from '@/lib/platforms/connection-status';
 import {
   getConnectedAccountForUser,
   getConnectedAccountWithTokens,
@@ -48,6 +43,10 @@ import {
   SermonAudioConnectButton,
   type SermonAudioExistingConnection,
 } from './SermonAudioConnectButton';
+import {
+  LetsChurchConnectButton,
+  type LetsChurchExistingConnection,
+} from './LetsChurchConnectButton';
 import {
   FacebookConnectButton,
   type FacebookExistingConnection,
@@ -107,6 +106,10 @@ const PLATFORM_META: Record<
   facebook: {
     label: 'Facebook',
     connectHref: '/api/platforms/connect/facebook',
+  },
+  lets_church: {
+    label: "Let's Church",
+    connectHref: null,
   },
 };
 
@@ -229,6 +232,20 @@ function toSermonAudioExistingConnection(
 
   return {
     broadcasterID: account.platformUserId,
+    label: account.platformName,
+  };
+}
+
+/** Build editable Let's Church settings from a connected account row (non-secret fields only). */
+function toLetsChurchExistingConnection(
+  account: ConnectedAccountPublic
+): LetsChurchExistingConnection | undefined {
+  if (account.platform !== 'lets_church' || !account.platformUserId.trim()) {
+    return undefined;
+  }
+
+  return {
+    channelId: account.platformUserId,
     label: account.platformName,
   };
 }
@@ -435,6 +452,8 @@ function ConnectionPlatformRow({
     account?.platform === 'smb' ? toSmbExistingConnection(account) : undefined;
   const sermonAudioExistingConnection =
     account?.platform === 'sermon_audio' ? toSermonAudioExistingConnection(account) : undefined;
+  const letsChurchExistingConnection =
+    account?.platform === 'lets_church' ? toLetsChurchExistingConnection(account) : undefined;
   const facebookExistingConnection =
     account?.platform === 'facebook' ? toFacebookExistingConnection(account) : undefined;
   const googleDriveExistingConnection =
@@ -519,6 +538,18 @@ function ConnectionPlatformRow({
               platformLabel={meta.label}
             />
           </div>
+        ) : platform === 'lets_church' ? (
+          <div className={actionGroupClassName}>
+            <LetsChurchConnectButton
+              label="Edit"
+              existingConnection={letsChurchExistingConnection!}
+              className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            />
+            <DisconnectButton
+              action={disconnectPlatform.bind(null, account.id)}
+              platformLabel={meta.label}
+            />
+          </div>
         ) : platform === 'facebook' ? (
           <div className={actionGroupClassName}>
             <FacebookConnectButton
@@ -569,6 +600,11 @@ function ConnectionPlatformRow({
             <SftpConnectButton label="Reconnect" existingConnection={sftpExistingConnection} />
           ) : platform === 'smb' ? (
             <SmbConnectButton label="Reconnect" existingConnection={smbExistingConnection} />
+          ) : platform === 'lets_church' ? (
+            <LetsChurchConnectButton
+              label="Reconnect"
+              existingConnection={letsChurchExistingConnection}
+            />
           ) : (
             <SermonAudioConnectButton
               label="Reconnect"
@@ -590,6 +626,8 @@ function ConnectionPlatformRow({
         <SftpConnectButton label="Connect" />
       ) : platform === 'smb' ? (
         <SmbConnectButton label="Connect" />
+      ) : platform === 'lets_church' ? (
+        <LetsChurchConnectButton label="Connect" />
       ) : (
         <SermonAudioConnectButton label="Connect" />
       )}
@@ -678,6 +716,15 @@ export default async function ConnectionsPage({ searchParams }: PageProps) {
           <FlashMessage
             type="error"
             message="✗ Failed to connect SermonAudio account. Please try again."
+          />
+        )}
+        {success === 'lets_church' && (
+          <FlashMessage type="success" message="✓ Let's Church account connected successfully." />
+        )}
+        {error === 'lets_church' && (
+          <FlashMessage
+            type="error"
+            message="✗ Failed to connect Let's Church account. Please try again."
           />
         )}
         {success === 'facebook' && (

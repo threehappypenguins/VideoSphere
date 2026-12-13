@@ -51,6 +51,15 @@ export function isSermonAudioConnectionReady(account: ConnectedAccountPublic): b
 }
 
 /**
+ * True when a Let's Church row has the channel id required for uploads.
+ * @param account - Public connected account row.
+ * @returns Whether Let's Church uploads can run with this row.
+ */
+export function isLetsChurchConnectionReady(account: ConnectedAccountPublic): boolean {
+  return account.platform === 'lets_church' && Boolean(account.platformUserId.trim());
+}
+
+/**
  * Derives connection status from token expiry, refresh-token presence, and platform-specific fields.
  * Does not call remote OAuth providers.
  * For YouTube / Google Drive / Facebook, a refresh token is required for `connected`: an access
@@ -71,6 +80,9 @@ export function getConnectionStatus(
   }
   if (account.platform === 'sermon_audio') {
     return isSermonAudioConnectionReady(account) ? 'connected' : 'expired';
+  }
+  if (account.platform === 'lets_church') {
+    return isLetsChurchConnectionReady(account) ? 'connected' : 'expired';
   }
   if (
     account.platform === 'youtube' ||

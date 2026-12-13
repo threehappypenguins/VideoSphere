@@ -104,22 +104,25 @@ export const DRAFT_VISIBILITY_OPTIONS: Array<{
   { value: 'private', label: 'Private' },
 ];
 
+/** Platforms that expose the shared Privacy control in the draft metadata modal. */
+export type DraftPrivacyPlatform = 'youtube' | 'vimeo' | 'lets_church';
+
 /** Privacy select context in the draft metadata modal. */
-export type DraftPrivacyUiScope = 'shared' | 'youtube' | 'vimeo';
+export type DraftPrivacyUiScope = 'shared' | DraftPrivacyPlatform;
 
 /**
  * Whether the Unlisted option should appear for a privacy select in the draft editor.
  * @param params.scope - Shared privacy or a per-platform override row.
  * @param params.vimeoSupportsUnlisted - `false` when known unsupported; `true` or `null`/`undefined` when allowed or unknown.
- * @param params.selectedPrivacyPlatforms - Selected targets that expose privacy (YouTube and/or Vimeo).
+ * @param params.selectedPrivacyPlatforms - Selected targets that expose privacy (YouTube, Vimeo, and/or Let's Church).
  * @returns `true` when Unlisted should be listed in the dropdown.
  */
 export function shouldIncludeUnlistedVisibilityOption(params: {
   scope: DraftPrivacyUiScope;
   vimeoSupportsUnlisted: boolean | null | undefined;
-  selectedPrivacyPlatforms: readonly ('youtube' | 'vimeo')[];
+  selectedPrivacyPlatforms: readonly DraftPrivacyPlatform[];
 }): boolean {
-  if (params.scope === 'youtube') {
+  if (params.scope === 'youtube' || params.scope === 'lets_church') {
     return true;
   }
   if (params.scope === 'vimeo') {
@@ -141,7 +144,7 @@ export function shouldIncludeUnlistedVisibilityOption(params: {
 export function visibilityOptionsForPrivacyUi(params: {
   scope: DraftPrivacyUiScope;
   vimeoSupportsUnlisted: boolean | null | undefined;
-  selectedPrivacyPlatforms: readonly ('youtube' | 'vimeo')[];
+  selectedPrivacyPlatforms: readonly DraftPrivacyPlatform[];
 }): Array<{ value: PlatformUploadVisibility; label: string }> {
   if (shouldIncludeUnlistedVisibilityOption(params)) {
     return DRAFT_VISIBILITY_OPTIONS;
@@ -163,7 +166,7 @@ export function clampVisibilityForPrivacyUi(
   params: {
     scope: DraftPrivacyUiScope;
     vimeoSupportsUnlisted: boolean | null | undefined;
-    selectedPrivacyPlatforms: readonly ('youtube' | 'vimeo')[];
+    selectedPrivacyPlatforms: readonly DraftPrivacyPlatform[];
   }
 ): PlatformUploadVisibility {
   if (visibility !== 'unlisted') {
