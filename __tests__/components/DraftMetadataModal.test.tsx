@@ -360,6 +360,73 @@ describe('DraftMetadataModal privacy field', () => {
     expect(screen.queryByLabelText(/^Privacy$/i)).not.toBeInTheDocument();
   });
 
+  it('shows privacy when only Let\'s Church is selected', async () => {
+    render(
+      <DraftMetadataModal
+        mode="edit"
+        value={{
+          ...draftValue,
+          targets: ['lets_church'],
+          platforms: { lets_church: { speakerId: 'spk_1', speakerName: 'Speaker' } },
+        }}
+        initialConnectedPlatforms={['lets_church']}
+        initialConnectionsResolved
+        isSaving={false}
+        onClose={vi.fn()}
+        onSave={vi.fn().mockResolvedValue({ saved: true, draftId: draftValue.id })}
+        onChange={vi.fn()}
+      />
+    );
+
+    await screen.findByRole('dialog');
+    expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
+  });
+
+  it('toggles Let\'s Church publish between Now (date) and Schedule (datetime)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <DraftMetadataModal
+        mode="edit"
+        value={{
+          ...draftValue,
+          targets: ['lets_church'],
+          platforms: {
+            lets_church: {
+              speakerId: 'spk_1',
+              speakerName: 'Speaker',
+              publishedAt: '2026-12-06',
+            },
+          },
+        }}
+        initialConnectedPlatforms={['lets_church']}
+        initialConnectionsResolved
+        isSaving={false}
+        onClose={vi.fn()}
+        onSave={vi.fn().mockResolvedValue({ saved: true, draftId: draftValue.id })}
+        onChange={onChange}
+      />
+    );
+
+    await screen.findByRole('dialog');
+    expect(screen.getByLabelText(/^Published Date$/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Goes live at/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Schedule$/i }));
+    expect(onChange).toHaveBeenCalled();
+    const scheduledPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
+    expect(scheduledPatch.platforms.lets_church?.publishedAt).toBeUndefined();
+    expect(scheduledPatch.platforms.lets_church?.scheduledPublishAt).toBeTruthy();
+
+    expect(await screen.findByLabelText(/^Goes live at/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Published Date$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Now$/i }));
+    const nowPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
+    expect(nowPatch.platforms.lets_church?.scheduledPublishAt).toBeUndefined();
+    expect(await screen.findByLabelText(/^Published Date$/i)).toBeInTheDocument();
+  });
+
   it('shows privacy for YouTube and shared metadata checkbox when YouTube and Vimeo are selected', async () => {
     render(
       <DraftMetadataModal
@@ -379,7 +446,9 @@ describe('DraftMetadataModal privacy field', () => {
 
     await screen.findByRole('dialog');
     expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/YouTube and Vimeo share one privacy setting/i)).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/selected platforms share one privacy setting/i)
+    ).toBeInTheDocument();
   });
 
   it('hides Unlisted for Vimeo-only drafts on basic accounts', async () => {

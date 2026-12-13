@@ -7,6 +7,7 @@ export const VIDEO_PLATFORMS = [
   'vimeo',
   'sermon_audio',
   'facebook',
+  'lets_church',
 ] as const satisfies readonly ConnectedAccountPlatform[];
 
 /** Backup destinations shown under the Backup section. */

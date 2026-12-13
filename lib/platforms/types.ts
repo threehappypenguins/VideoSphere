@@ -8,6 +8,7 @@ import type {
   SermonAudioCrossPublishSettings,
   VimeoDraftFields,
   BackupFileNameSettings,
+  LetsChurchLicense,
 } from '@/types';
 
 /** Copy and visibility applied to every target platform. */
@@ -93,6 +94,24 @@ export interface FacebookSpecificUploadMetadata {
   facebookScheduledPublishTime?: number;
 }
 
+/** Let's Church API upload–specific fields (omit unused keys for other platforms). */
+export interface LetsChurchSpecificUploadMetadata {
+  /** LC content license on upload create. */
+  letsChurchLicense?: LetsChurchLicense;
+  /** LC `commentsEnabled` on upload create. */
+  letsChurchCommentsEnabled?: boolean;
+  /** LC `downloadsEnabled` on upload create. */
+  letsChurchDownloadsEnabled?: boolean;
+  /** LC display/sermon date (`publishedAt`). */
+  letsChurchPublishedAt?: string;
+  /** LC scheduled publish time (`scheduledPublishAt`). */
+  letsChurchScheduledPublishAt?: string;
+  /** LC series id. */
+  letsChurchSeriesId?: string;
+  /** LC speaker id for post-upload primary-speaker / speaker-labels attribution. */
+  letsChurchSpeakerId?: string;
+}
+
 /** Backup destination upload–specific fields (Google Drive, SFTP, SMB). */
 export interface BackupSpecificUploadMetadata {
   backupNaming?: BackupFileNameSettings;
@@ -106,6 +125,7 @@ export type PlatformUploadMetadata = SharedPlatformUploadMetadata &
   VimeoSpecificUploadMetadata &
   SermonAudioSpecificUploadMetadata &
   FacebookSpecificUploadMetadata &
+  LetsChurchSpecificUploadMetadata &
   BackupSpecificUploadMetadata;
 
 /**

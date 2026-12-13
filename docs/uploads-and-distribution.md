@@ -18,15 +18,16 @@ Open **Profile → Connections** (`/profile/connections`) before your first uplo
 | **Vimeo** | Video publish | OAuth — **Connect Vimeo** | `VIMEO_CLIENT_ID`, `VIMEO_CLIENT_SECRET` | OAuth only |
 | **Facebook** | Video publish (Reels) | OAuth — **Connect Facebook** | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | OAuth, then pick a **Facebook Page** on the setup screen |
 | **SermonAudio** | Video publish | Form — API key | None (per-user key in DB) | [Broadcaster ID & API key](/setup/sermon-audio/sa-api); optional label |
+| **Let's Church** | Video publish | Form — API key, then pick channel | None (per-user key in DB) | [API key & channel](/setup/lets-church/lc-api); optional label |
 | **Google Drive** | Backup copy | OAuth — **Connect Google Drive** | `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | OAuth, then backup folder path |
 | **SFTP** | Backup copy | Form — host & credentials | None | Host, port, username, remote path, SSH key or password |
 | **SMB** | Backup copy | Form — share & credentials | None | Host, share name, domain, username, password, remote path |
 
-**Video platforms** (YouTube, Vimeo, Facebook, SermonAudio) receive published metadata and the uploaded file. **Backup destinations** (Google Drive, SFTP, SMB) receive a copy of the video file with optional filename rules from the draft.
+**Video platforms** (YouTube, Vimeo, Facebook, SermonAudio, Let's Church) receive published metadata and the uploaded file. **Backup destinations** (Google Drive, SFTP, SMB) receive a copy of the video file with optional filename rules from the draft.
 
 All OAuth redirect URIs depend on `NEXT_PUBLIC_APP_URL` matching the URL you use in the browser.
 
-Detailed setup screenshots for R2 are in [R2 Storage](/setup/r2/r2-module). Google sign-in and platform OAuth (YouTube, Google Drive) are in [Google OAuth](/setup/google/google-oauth). Vimeo OAuth (including Upload Access approval): [Vimeo OAuth](/setup/vimeo/vimeo-oauth). Facebook Page OAuth and permissions: [Facebook OAuth](/setup/facebook/fb-oauth). SermonAudio Broadcaster ID and API key: [SermonAudio API](/setup/sermon-audio/sa-api).
+Detailed setup screenshots for R2 are in [R2 Storage](/setup/r2/r2-module). Google sign-in and platform OAuth (YouTube, Google Drive) are in [Google OAuth](/setup/google/google-oauth). Vimeo OAuth (including Upload Access approval): [Vimeo OAuth](/setup/vimeo/vimeo-oauth). Facebook Page OAuth and permissions: [Facebook OAuth](/setup/facebook/fb-oauth). SermonAudio Broadcaster ID and API key: [SermonAudio API](/setup/sermon-audio/sa-api). Let's Church API key and channel: [Let's Church API](/setup/lets-church/lc-api).
 
 ---
 

@@ -9,6 +9,7 @@ import VimeoIcon from '@/components/icons/platforms/vimeo.svg';
 import SermonAudioIcon from '@/components/icons/platforms/sermon-audio.svg';
 import FacebookIcon from '@/components/icons/platforms/facebook.svg';
 import GoogleDriveIcon from '@/components/icons/platforms/google-drive.svg';
+import LetsChurchIcon from '@/components/icons/platforms/lets-church.svg';
 
 /** Platform identifier backed by a brand icon SVG. */
 export type PlatformBrandIcon = (typeof PLATFORM_BRAND_ICONS)[number];
@@ -20,6 +21,7 @@ export const PLATFORM_BRAND_ICONS = [
   'google_drive',
   'sermon_audio',
   'facebook',
+  'lets_church',
 ] as const;
 
 type PlatformSvgComponent = FC<SVGProps<SVGSVGElement>>;
@@ -30,6 +32,7 @@ const PLATFORM_ICONS: Record<PlatformBrandIcon, PlatformSvgComponent> = {
   google_drive: GoogleDriveIcon,
   sermon_audio: SermonAudioIcon,
   facebook: FacebookIcon,
+  lets_church: LetsChurchIcon,
 };
 
 /** Emoji icons for platforms without a dedicated brand SVG (matches Connections page). */

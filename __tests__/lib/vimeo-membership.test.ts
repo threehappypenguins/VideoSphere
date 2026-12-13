@@ -123,6 +123,24 @@ describe('visibilityOptionsForPrivacyUi', () => {
     ).toEqual(['public', 'unlisted', 'private']);
   });
 
+  it('shows unlisted for Let\'s Church-only and per-platform Let\'s Church privacy', () => {
+    expect(
+      visibilityOptionsForPrivacyUi({
+        scope: 'shared',
+        vimeoSupportsUnlisted: false,
+        selectedPrivacyPlatforms: ['lets_church'],
+      }).map((option) => option.value)
+    ).toEqual(['public', 'unlisted', 'private']);
+
+    expect(
+      visibilityOptionsForPrivacyUi({
+        scope: 'lets_church',
+        vimeoSupportsUnlisted: false,
+        selectedPrivacyPlatforms: ['lets_church', 'vimeo'],
+      }).map((option) => option.value)
+    ).toEqual(['public', 'unlisted', 'private']);
+  });
+
   it('shows unlisted while Vimeo membership support is still unknown', () => {
     expect(
       visibilityOptionsForPrivacyUi({

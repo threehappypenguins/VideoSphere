@@ -78,7 +78,8 @@ export type ConnectedAccountPlatform =
   | 'sftp'
   | 'smb'
   | 'sermon_audio'
-  | 'facebook';
+  | 'facebook'
+  | 'lets_church';
 
 /** Platforms we support for drafts, uploads, and connections (extend as you add backends). */
 export const CONNECTED_ACCOUNT_PLATFORMS: readonly ConnectedAccountPlatform[] = [
@@ -89,6 +90,7 @@ export const CONNECTED_ACCOUNT_PLATFORMS: readonly ConnectedAccountPlatform[] = 
   'smb',
   'sermon_audio',
   'facebook',
+  'lets_church',
 ];
 
 /** Livestream distribution platforms (extend as you add backends). */
@@ -443,8 +445,65 @@ export interface SermonAudioCrossPublishSettings {
 }
 
 /**
+ * Let's Church license values from the OpenAPI upload schema (no list endpoint).
+ */
+export type LetsChurchLicense =
+  | 'STANDARD'
+  | 'PUBLIC_DOMAIN'
+  | 'CC_BY'
+  | 'CC_BY_SA'
+  | 'CC_BY_NC'
+  | 'CC_BY_NC_SA'
+  | 'CC_BY_ND'
+  | 'CC_BY_NC_ND'
+  | 'CC0';
+
+/**
+ * Let's Church-only fields inside the draft `document.platforms` JSON.
+ * Shared copy (title, description, tags, visibility) lives at the document root unless overridden.
+ */
+export interface LetsChurchDraftFields
+  extends
+    Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride'>,
+    Pick<
+      PerPlatformOverrides,
+      | 'visibilityOverride'
+      | 'thumbnailR2KeyOverride'
+      | 'thumbnailContentTypeOverride'
+      | 'thumbnailPreviewUrlOverride'
+    > {
+  /** Content license sent on upload create. */
+  license?: LetsChurchLicense;
+  /** When true, comments are enabled on the upload. */
+  commentsEnabled?: boolean;
+  /** When true, downloads are enabled on the upload. */
+  downloadsEnabled?: boolean;
+  /**
+   * Display / sermon date (`publishedAt` on LC create).
+   * Used in draft UI "Publish → Now" mode. Stored as `YYYY-MM-DD`; converted to ISO at upload.
+   * Cleared when switching to Schedule mode. Platform-only in this release.
+   */
+  publishedAt?: string;
+  /**
+   * Hold the upload private until this time, then apply visibility.
+   * Used in draft UI "Publish → Schedule" mode (`Goes live at`). ISO 8601 date-time.
+   * Mutually exclusive with {@link publishedAt} in the editor; LC sets published date from this time.
+   */
+  scheduledPublishAt?: string;
+  /** Channel series id when linked to an existing LC series. */
+  seriesId?: string;
+  /** Series title for draft UI display only. */
+  seriesTitle?: string;
+  /** Channel speaker id for primary-speaker attribution after transcriptReady. */
+  speakerId?: string;
+  /** Speaker display name for draft UI. */
+  speakerName?: string;
+}
+
+/**
  * Per-platform metadata on a draft (inside `document` JSON).
- * Publish targets use `platforms.youtube` / `platforms.vimeo` / `platforms.sermon_audio`.
+ * Publish targets use `platforms.youtube` / `platforms.vimeo` / `platforms.sermon_audio` /
+ * `platforms.facebook` / `platforms.lets_church`.
  * Backup targets may store per-destination title overrides on `platforms.google_drive`,
  * `platforms.sftp`, and `platforms.smb`.
  */
@@ -456,6 +515,7 @@ export interface DraftPlatforms {
   sftp?: SftpDraftFields;
   smb?: SmbDraftFields;
   facebook?: FacebookDraftFields;
+  lets_church?: LetsChurchDraftFields;
 }
 
 /**

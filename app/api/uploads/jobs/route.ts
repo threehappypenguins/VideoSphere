@@ -26,6 +26,8 @@ interface UploadHistoryPlatformItem {
   errorMessage: string | null;
   retryable: boolean;
   retryReason: string;
+  platformVideoId?: string;
+  platformUrl?: string;
   sermonAudioAutoPublishOnProcessed?: boolean;
 }
 
@@ -96,6 +98,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           errorMessage: platformUpload.errorMessage,
           retryable: platformUpload.status === 'failed',
           retryReason: platformUpload.status === 'failed' ? retryability.reason : '',
+          platformVideoId: platformUpload.platformVideoId || undefined,
+          platformUrl: platformUpload.platformUrl || undefined,
           ...(platformUpload.platform === 'sermon_audio'
             ? {
                 sermonAudioAutoPublishOnProcessed:

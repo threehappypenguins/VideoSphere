@@ -13,6 +13,7 @@ import { platformLabel } from '@/lib/ui/platform-label';
 import { isPlatformUploadRowActive } from '@/lib/uploads/status';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
+import { LetsChurchSpeakerLabelsEditor } from '@/components/uploads/LetsChurchSpeakerLabelsEditor';
 
 interface UploadHistoryPlatformItem {
   platform: ConnectedAccountPlatform;
@@ -21,6 +22,8 @@ interface UploadHistoryPlatformItem {
   errorMessage: string | null;
   retryable: boolean;
   retryReason: string;
+  platformVideoId?: string;
+  platformUrl?: string;
   sermonAudioAutoPublishOnProcessed?: boolean;
 }
 
@@ -290,6 +293,14 @@ export function UploadHistoryClient() {
                       retryBusy={retryingJobId === retryKey}
                       disabled={retryingJobId !== null}
                     />
+                    {platform.platform === 'lets_church' &&
+                    platform.status === 'completed' &&
+                    platform.platformVideoId?.trim() ? (
+                      <LetsChurchSpeakerLabelsEditor
+                        uploadId={platform.platformVideoId.trim()}
+                        className="mt-2"
+                      />
+                    ) : null}
                     {platform.status === 'failed' && job.status !== 'failed' && !isExpired ? (
                       <p className="mt-2 text-xs text-muted-foreground">{platform.retryReason}</p>
                     ) : null}

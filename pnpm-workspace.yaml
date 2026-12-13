@@ -1,6 +1,10 @@
-onlyBuiltDependencies:
-  - cpu-features
-  - esbuild
-  - sharp
-  - ssh2
-  - unrs-resolver
+allowBuilds:
+  cpu-features: true
+  esbuild: true
+  protobufjs: true
+  sharp: true
+  ssh2: true
+  unrs-resolver: true
+
+overrides:
+  '@types/node': ^24

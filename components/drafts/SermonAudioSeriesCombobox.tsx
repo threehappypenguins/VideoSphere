@@ -291,15 +291,16 @@ export function SermonAudioSeriesCombobox({
             aria-invalid={invalid}
             className={cn(
               className,
-              'flex h-10 w-full items-center justify-between text-left',
+              // `!flex` + absolute chevron so `block` from fieldBorderClass cannot stack the icon.
+              'relative !flex h-10 w-full items-center text-left',
               !trimmedSeriesTitle && 'text-muted-foreground',
               invalid && 'border-destructive'
             )}
           >
-            <span className="min-w-0 flex-1 truncate text-left">
+            <span className="min-w-0 flex-1 truncate pr-6 text-left">
               {trimmedSeriesTitle || 'Select series (optional)'}
             </span>
-            <ChevronDown className="ml-2 h-4 w-4 shrink-0 self-center opacity-50" />
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50" />
           </button>
         </PopoverTrigger>
         <PopoverContent

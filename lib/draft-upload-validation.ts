@@ -4,7 +4,7 @@ import { platformLabel } from '@/lib/ui/platform-label';
 
 type TitlePlatform = (typeof DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER)[number];
 
-const PRIVACY_PLATFORMS = ['youtube', 'vimeo'] as const;
+const PRIVACY_PLATFORMS = ['youtube', 'vimeo', 'lets_church'] as const;
 type PrivacyPlatform = (typeof PRIVACY_PLATFORMS)[number];
 
 /** Stable field keys used for upload validation highlighting in the draft modal. */
@@ -145,6 +145,16 @@ export function validateDraftForUpload(
       sa?.languageCode,
       'Language is required for SermonAudio before upload.'
     );
+  }
+
+  if (draft.targets.includes('lets_church')) {
+    const lc = draft.platforms.lets_church;
+    if (!(lc?.speakerId ?? '').trim()) {
+      issues.push({
+        field: 'lets_church.speakerId',
+        message: "Speaker is required for Let's Church before upload.",
+      });
+    }
   }
 
   if (draft.targets.includes('vimeo') && draft.vimeoSupportsUnlistedPrivacy === false) {
