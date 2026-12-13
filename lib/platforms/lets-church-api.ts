@@ -67,22 +67,26 @@ export async function requireLetsChurchConnection(
 
 /**
  * Resolves which Let's Church channel to use for an existing upload id.
- * Prefers the channel snapshotted on the platform_upload row at distribute time so
- * reconnecting to a different channel does not break speaker-label history.
+ * Requires a VideoSphere-owned `platform_upload` for `uploadId` so callers cannot
+ * probe arbitrary Let's Church upload ids via the connected channel fallback.
+ * Prefers the channel snapshotted on that row at distribute time so reconnecting
+ * to a different channel does not break speaker-label history.
  * @param userId - Authenticated user id.
- * @param connectedChannelId - Channel on the current connection (fallback).
+ * @param connectedChannelId - Channel on the current connection (fallback when owned row has no snapshot).
  * @param uploadId - Let's Church upload id (`platformVideoId`).
- * @returns Channel id for API calls against this upload.
+ * @returns Channel id for API calls, or `null` when the user does not own the upload.
  */
 export async function resolveLetsChurchChannelIdForUpload(
   userId: string,
   connectedChannelId: string,
   uploadId: string
-): Promise<string> {
+): Promise<string | null> {
   const owned = await findOwnedLetsChurchPlatformUploadByVideoId(userId, uploadId);
-  const stored = owned?.letsChurchChannelId?.trim();
+  if (!owned) return null;
+  const stored = owned.letsChurchChannelId?.trim();
   if (stored) return stored;
-  return connectedChannelId.trim();
+  const connected = connectedChannelId.trim();
+  return connected || null;
 }
 
 /**

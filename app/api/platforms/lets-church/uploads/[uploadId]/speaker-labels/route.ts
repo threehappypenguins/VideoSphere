@@ -44,6 +44,14 @@ export async function GET(req: NextRequest, context: RouteContext) {
       connection.channelId,
       uploadId
     );
+    if (!channelId) {
+      const errRes: ApiError = {
+        error: 'Not Found',
+        message: "Let's Church upload not found for this account",
+        statusCode: 404,
+      };
+      return NextResponse.json(errRes, { status: 404 });
+    }
     const data = await getLetsChurchSpeakerLabels({
       apiKey: connection.apiKey,
       channelId,
@@ -152,6 +160,14 @@ export async function PUT(req: NextRequest, context: RouteContext) {
       connection.channelId,
       uploadId
     );
+    if (!channelId) {
+      const errRes: ApiError = {
+        error: 'Not Found',
+        message: "Let's Church upload not found for this account",
+        statusCode: 404,
+      };
+      return NextResponse.json(errRes, { status: 404 });
+    }
     await putLetsChurchSpeakerLabels({
       apiKey: connection.apiKey,
       channelId,
