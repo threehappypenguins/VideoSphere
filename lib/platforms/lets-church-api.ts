@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUserId } from '@/lib/api/auth';
 import { LETS_CHURCH_API_BASE, letsChurchJsonHeaders } from '@/lib/platforms/lets-church-http';
 import { getConnectedAccountWithTokens } from '@/lib/repositories/connected-accounts';
+import {
+  findOwnedLetsChurchPlatformUploadByVideoId,
+  userOwnsLetsChurchUploadForChannel,
+} from '@/lib/repositories/platform-uploads';
 import type { ApiError } from '@/types';
 
 export { LETS_CHURCH_API_BASE, letsChurchJsonHeaders };
 
 type LetsChurchConnectionResult =
-  | { ok: true; apiKey: string; channelId: string }
+  | { ok: true; userId: string; apiKey: string; channelId: string }
   | { ok: false; response: NextResponse };
 
 /**
@@ -58,5 +62,62 @@ export async function requireLetsChurchConnection(
     return { ok: false, response: NextResponse.json(errRes, { status: 400 }) };
   }
 
-  return { ok: true, apiKey, channelId };
+  return { ok: true, userId, apiKey, channelId };
+}
+
+/**
+ * Resolves which Let's Church channel to use for an existing upload id.
+ * Prefers the channel snapshotted on the platform_upload row at distribute time so
+ * reconnecting to a different channel does not break speaker-label history.
+ * @param userId - Authenticated user id.
+ * @param connectedChannelId - Channel on the current connection (fallback).
+ * @param uploadId - Let's Church upload id (`platformVideoId`).
+ * @returns Channel id for API calls against this upload.
+ */
+export async function resolveLetsChurchChannelIdForUpload(
+  userId: string,
+  connectedChannelId: string,
+  uploadId: string
+): Promise<string> {
+  const owned = await findOwnedLetsChurchPlatformUploadByVideoId(userId, uploadId);
+  const stored = owned?.letsChurchChannelId?.trim();
+  if (stored) return stored;
+  return connectedChannelId.trim();
+}
+
+/**
+ * Resolves a channel id for speaker list requests.
+ * Allows the connected channel, or a channel previously used on an owned LC upload.
+ * @param userId - Authenticated user id.
+ * @param connectedChannelId - Channel on the current connection.
+ * @param requestedChannelId - Optional `channelId` query value.
+ * @returns Channel to query, or `null` when the request is not allowed.
+ */
+export async function resolveLetsChurchChannelIdForSpeakers(
+  userId: string,
+  connectedChannelId: string,
+  requestedChannelId: string | null | undefined
+): Promise<string | null> {
+  const connected = connectedChannelId.trim();
+  const requested = requestedChannelId?.trim() ?? '';
+  if (!requested || requested === connected) {
+    return connected || null;
+  }
+  if (await userOwnsLetsChurchUploadForChannel(userId, requested)) {
+    return requested;
+  }
+  return null;
+}
+
+/**
+ * Reads the connected Let's Church channel id for distribute-time snapshots.
+ * @param userId - Authenticated user id.
+ * @returns Channel id, or `undefined` when Let's Church is not connected.
+ */
+export async function getConnectedLetsChurchChannelId(
+  userId: string
+): Promise<string | undefined> {
+  const account = await getConnectedAccountWithTokens(userId, 'lets_church');
+  const channelId = account?.platformUserId?.trim();
+  return channelId || undefined;
 }

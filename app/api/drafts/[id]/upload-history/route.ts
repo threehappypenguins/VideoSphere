@@ -33,6 +33,8 @@ export interface DraftUploadHistoryItem {
     retryable: boolean;
     retryReason: string;
     sermonAudioAutoPublishOnProcessed?: boolean;
+    letsChurchChannelId?: string;
+    platformVideoId?: string;
   }>;
 }
 
@@ -101,6 +103,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
                 sermonAudioAutoPublishOnProcessed:
                   platformUpload.sermonAudioAutoPublishOnProcessed === true,
               }
+            : {}),
+          ...(platformUpload.platformVideoId?.trim()
+            ? { platformVideoId: platformUpload.platformVideoId.trim() }
+            : {}),
+          ...(platformUpload.platform === 'lets_church' && platformUpload.letsChurchChannelId
+            ? { letsChurchChannelId: platformUpload.letsChurchChannelId }
             : {}),
         };
       });

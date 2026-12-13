@@ -120,7 +120,7 @@ describe('uploadToLetsChurch', () => {
     );
     expect(fetchMock).toHaveBeenCalledWith(
       'https://ingest.lets.church/part-1',
-      expect.objectContaining({ method: 'PUT' })
+      expect.objectContaining({ method: 'PUT', redirect: 'error' })
     );
     expect(fetchMock).toHaveBeenCalledWith(
       `${LETS_CHURCH_API_BASE}/channels/channel-1/uploads/upload-1/complete`,

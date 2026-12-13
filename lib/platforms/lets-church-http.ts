@@ -122,6 +122,7 @@ export function resolveLetsChurchApiUrl(pathOrUrl: string): string | null {
 
 /**
  * Validates a presigned multipart part URL before PUT.
+ * Rejects embedded credentials and non-default HTTPS ports; normalizes port 443 away.
  * @param rawUrl - Presigned part URL from Let's Church.
  * @returns Normalized HTTPS URL, or `null` when untrusted.
  */
@@ -150,6 +151,12 @@ export function resolveLetsChurchSignedPartUrl(rawUrl: string): string | null {
     return null;
   }
 
+  const port = resolved.port;
+  if (port !== '' && port !== '443') {
+    return null;
+  }
+
+  resolved.port = '';
   return resolved.toString();
 }
 

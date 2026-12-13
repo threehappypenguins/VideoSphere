@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireLetsChurchConnection } from '@/lib/platforms/lets-church-api';
+import {
+  requireLetsChurchConnection,
+  resolveLetsChurchChannelIdForUpload,
+} from '@/lib/platforms/lets-church-api';
 import {
   getLetsChurchSpeakerLabels,
   putLetsChurchSpeakerLabels,
@@ -12,6 +15,8 @@ interface RouteContext {
 
 /**
  * Loads diarized speaker labels for a Let's Church upload.
+ * Uses the channel snapshotted on the platform_upload row when present so reconnecting
+ * to a different channel does not query the wrong channel.
  * @param req - Incoming GET request.
  * @param context - Route params with upload id.
  * @returns Speaker labels payload.
@@ -34,12 +39,19 @@ export async function GET(req: NextRequest, context: RouteContext) {
   }
 
   try {
+    const channelId = await resolveLetsChurchChannelIdForUpload(
+      connection.userId,
+      connection.channelId,
+      uploadId
+    );
     const data = await getLetsChurchSpeakerLabels({
       apiKey: connection.apiKey,
-      channelId: connection.channelId,
+      channelId,
       uploadId,
     });
-    const res: ApiResponse<typeof data> = { data };
+    const res: ApiResponse<typeof data & { channelId: string }> = {
+      data: { ...data, channelId },
+    };
     return NextResponse.json(res, { status: 200 });
   } catch (err) {
     console.error(
@@ -135,18 +147,25 @@ export async function PUT(req: NextRequest, context: RouteContext) {
   }
 
   try {
+    const channelId = await resolveLetsChurchChannelIdForUpload(
+      connection.userId,
+      connection.channelId,
+      uploadId
+    );
     await putLetsChurchSpeakerLabels({
       apiKey: connection.apiKey,
-      channelId: connection.channelId,
+      channelId,
       uploadId,
       labels,
     });
     const data = await getLetsChurchSpeakerLabels({
       apiKey: connection.apiKey,
-      channelId: connection.channelId,
+      channelId,
       uploadId,
     });
-    const res: ApiResponse<typeof data> = { data };
+    const res: ApiResponse<typeof data & { channelId: string }> = {
+      data: { ...data, channelId },
+    };
     return NextResponse.json(res, { status: 200 });
   } catch (err) {
     console.error(

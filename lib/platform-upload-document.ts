@@ -28,6 +28,11 @@ export interface PlatformUploadDocumentStored {
   draftVimeo?: VimeoDraftFields;
   /** SermonAudio: whether auto-publish after processing was enabled at distribute time. */
   sermonAudioAutoPublishOnProcessed?: boolean;
+  /**
+   * Let's Church channel id used for this upload (`ConnectedAccount.platformUserId` at distribute).
+   * Speaker-label history must query this channel even if the user later reconnects to another.
+   */
+  letsChurchChannelId?: string;
 }
 
 /**
@@ -83,6 +88,9 @@ export function stringifyPlatformUploadDocumentForStorage(
   if (d.draftVimeo !== undefined) payload.draftVimeo = d.draftVimeo;
   if (d.sermonAudioAutoPublishOnProcessed !== undefined) {
     payload.sermonAudioAutoPublishOnProcessed = d.sermonAudioAutoPublishOnProcessed;
+  }
+  if (d.letsChurchChannelId !== undefined && d.letsChurchChannelId.trim() !== '') {
+    payload.letsChurchChannelId = d.letsChurchChannelId.trim();
   }
   if (options?.documentStorageTruncated === true) {
     payload.__documentStorageTruncated = true;
@@ -262,6 +270,7 @@ export function platformUploadDocumentJsonForCreateRow(
     draftYoutube,
     draftVimeo,
     sermonAudioAutoPublishOnProcessed,
+    letsChurchChannelId,
   } = data;
   return serializePlatformUploadDocumentForStorage({
     title,
@@ -277,6 +286,9 @@ export function platformUploadDocumentJsonForCreateRow(
     ...(draftVimeo !== undefined ? { draftVimeo } : {}),
     ...(sermonAudioAutoPublishOnProcessed !== undefined
       ? { sermonAudioAutoPublishOnProcessed }
+      : {}),
+    ...(letsChurchChannelId !== undefined && letsChurchChannelId.trim() !== ''
+      ? { letsChurchChannelId: letsChurchChannelId.trim() }
       : {}),
   });
 }
@@ -325,6 +337,11 @@ export function platformUploadDocumentFromRow(
       typeof rec.sermonAudioAutoPublishOnProcessed === 'boolean'
         ? rec.sermonAudioAutoPublishOnProcessed
         : undefined;
+    const letsChurchChannelIdRaw = rec.letsChurchChannelId;
+    const letsChurchChannelId =
+      typeof letsChurchChannelIdRaw === 'string' && letsChurchChannelIdRaw.trim() !== ''
+        ? letsChurchChannelIdRaw.trim()
+        : undefined;
 
     return {
       title: typeof rec.title === 'string' ? rec.title : '',
@@ -341,6 +358,7 @@ export function platformUploadDocumentFromRow(
       ...(sermonAudioAutoPublishOnProcessed !== undefined
         ? { sermonAudioAutoPublishOnProcessed }
         : {}),
+      ...(letsChurchChannelId !== undefined ? { letsChurchChannelId } : {}),
     };
   } catch {
     return { ...EMPTY_DOC };

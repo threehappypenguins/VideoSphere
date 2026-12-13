@@ -117,11 +117,18 @@ async function runUploadWithDeadline<T>(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** Optional distribute-time fields beyond the draft snapshot. */
+export interface DistributeCreatePlatformUploadOptions {
+  /** Let's Church channel id from the connected account at distribute/retry time. */
+  letsChurchChannelId?: string;
+}
+
 /** Build the input needed to create a platform_upload row from a draft + platform. */
 export function distributeCreatePlatformUploadInput(
   uploadJobId: string,
   draft: Draft,
-  platform: ConnectedAccountPlatform
+  platform: ConnectedAccountPlatform,
+  options?: DistributeCreatePlatformUploadOptions
 ): CreatePlatformUploadInput {
   const meta = buildMetadataForPlatform(draft, platform);
   return {
@@ -153,6 +160,9 @@ export function distributeCreatePlatformUploadInput(
           sermonAudioAutoPublishOnProcessed:
             meta.autoPublishOnProcessed === true || meta.publishTimestamp !== undefined,
         }
+      : {}),
+    ...(platform === 'lets_church' && options?.letsChurchChannelId?.trim()
+      ? { letsChurchChannelId: options.letsChurchChannelId.trim() }
       : {}),
   };
 }

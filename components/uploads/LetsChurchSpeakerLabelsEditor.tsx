@@ -15,6 +15,11 @@ interface SpeakerLabelRow {
 interface LetsChurchSpeakerLabelsEditorProps {
   /** Let's Church upload id (`platformVideoId`). */
   uploadId: string;
+  /**
+   * Channel used for this upload when known (from platform_upload snapshot).
+   * Ensures speaker lists match the upload channel after reconnect.
+   */
+  channelId?: string;
   /** Optional class names for the wrapper. */
   className?: string;
 }
@@ -26,6 +31,7 @@ interface LetsChurchSpeakerLabelsEditorProps {
  */
 export function LetsChurchSpeakerLabelsEditor({
   uploadId,
+  channelId,
   className,
 }: LetsChurchSpeakerLabelsEditorProps) {
   const [loading, setLoading] = useState(true);
@@ -40,22 +46,30 @@ export function LetsChurchSpeakerLabelsEditor({
     setLoading(true);
     setError(null);
     try {
-      const [labelsRes, speakersRes] = await Promise.all([
-        fetch(`/api/platforms/lets-church/uploads/${encodeURIComponent(uploadId)}/speaker-labels`),
-        fetch('/api/platforms/lets-church/speakers'),
-      ]);
+      const labelsRes = await fetch(
+        `/api/platforms/lets-church/uploads/${encodeURIComponent(uploadId)}/speaker-labels`
+      );
 
       const labelsPayload = (await labelsRes.json().catch(() => ({}))) as ApiResponse<{
         transcriptReady: boolean;
         labels: SpeakerLabelRow[];
+        channelId?: string;
       }> & { message?: string };
-      const speakersPayload = (await speakersRes.json().catch(() => ({}))) as ApiResponse<
-        LetsChurchSpeakerOption[]
-      > & { message?: string };
 
       if (!labelsRes.ok) {
         throw new Error(labelsPayload.message || 'Failed to load speaker labels');
       }
+
+      const nextChannelId =
+        labelsPayload.data?.channelId?.trim() || channelId?.trim() || undefined;
+
+      const speakersUrl = nextChannelId
+        ? `/api/platforms/lets-church/speakers?channelId=${encodeURIComponent(nextChannelId)}`
+        : '/api/platforms/lets-church/speakers';
+      const speakersRes = await fetch(speakersUrl);
+      const speakersPayload = (await speakersRes.json().catch(() => ({}))) as ApiResponse<
+        LetsChurchSpeakerOption[]
+      > & { message?: string };
       if (!speakersRes.ok) {
         throw new Error(speakersPayload.message || 'Failed to load speakers');
       }
@@ -77,7 +91,7 @@ export function LetsChurchSpeakerLabelsEditor({
     } finally {
       setLoading(false);
     }
-  }, [uploadId]);
+  }, [uploadId, channelId]);
 
   useEffect(() => {
     void load();

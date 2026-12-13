@@ -158,6 +158,68 @@ async function fetchWithIdempotencyRetry(
   throw new Error('Unexpected retry loop exit');
 }
 
+/**
+ * Concatenates chunk views into one contiguous buffer (single copy).
+ * @param chunks - Ordered byte chunks.
+ * @returns Combined bytes.
+ */
+function concatUint8Chunks(chunks: readonly Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.byteLength;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Takes exactly `byteCount` bytes from the front of `pending`, copying once into the result.
+ * @param pending - Mutable queue of unread stream chunks.
+ * @param pendingBytes - Mutable total byte count across `pending`.
+ * @param byteCount - Exact number of bytes to take.
+ * @returns Contiguous part payload.
+ */
+function takeExactBytesFromChunks(
+  pending: Uint8Array[],
+  pendingBytes: { value: number },
+  byteCount: number
+): Uint8Array {
+  if (byteCount <= 0) {
+    return new Uint8Array(0);
+  }
+  if (byteCount > pendingBytes.value) {
+    throw new Error(
+      `takeExactBytesFromChunks: requested ${byteCount} bytes but only ${pendingBytes.value} buffered`
+    );
+  }
+
+  const out = new Uint8Array(byteCount);
+  let offset = 0;
+  while (offset < byteCount) {
+    const head = pending[0];
+    if (!head) {
+      throw new Error('takeExactBytesFromChunks: pending queue empty while bytes remain');
+    }
+    const need = byteCount - offset;
+    if (head.byteLength <= need) {
+      out.set(head, offset);
+      offset += head.byteLength;
+      pending.shift();
+    } else {
+      out.set(head.subarray(0, need), offset);
+      pending[0] = head.subarray(need);
+      offset = byteCount;
+    }
+  }
+  pendingBytes.value -= byteCount;
+  return out;
+}
+
 async function putMultipartParts(
   multipart: LetsChurchMultipart,
   openStream: () => Promise<ReadableStream<Uint8Array>>,
@@ -166,7 +228,9 @@ async function putMultipartParts(
   const etags: string[] = [];
   const stream = await openStream();
   const reader = stream.getReader();
-  let buffer = new Uint8Array(0);
+  /** Unconsumed stream chunks; avoid merging on every read (O(partSize²) copies). */
+  const pending: Uint8Array[] = [];
+  const pendingBytes = { value: 0 };
   let partIndex = 0;
 
   const flushPart = async (chunk: Uint8Array) => {
@@ -194,6 +258,9 @@ async function putMultipartParts(
     const putRes = await fetch(partUrl, {
       method: 'PUT',
       body: chunk as unknown as BodyInit,
+      // Do not follow redirects: a 307/308 could send the PUT body to an untrusted host
+      // after the preflight signed-URL allowlist check.
+      redirect: 'error',
       ...(signal ? { signal } : {}),
     });
     if (!putRes.ok) {
@@ -228,23 +295,32 @@ async function putMultipartParts(
         continue;
       }
 
-      const merged = new Uint8Array(buffer.byteLength + value.byteLength);
-      merged.set(buffer, 0);
-      merged.set(value, buffer.byteLength);
-      buffer = merged;
+      pending.push(value);
+      pendingBytes.value += value.byteLength;
 
-      while (buffer.byteLength >= multipart.partSize) {
-        const part = buffer.slice(0, multipart.partSize);
-        buffer = buffer.slice(multipart.partSize);
+      while (pendingBytes.value >= multipart.partSize) {
+        const part = takeExactBytesFromChunks(pending, pendingBytes, multipart.partSize);
         await flushPart(part);
       }
     }
 
-    if (buffer.byteLength > 0 || etags.length === 0) {
-      await flushPart(buffer);
+    if (pendingBytes.value > 0 || etags.length === 0) {
+      const remainder =
+        pendingBytes.value > 0 ? concatUint8Chunks(pending) : new Uint8Array(0);
+      pending.length = 0;
+      pendingBytes.value = 0;
+      await flushPart(remainder);
     }
+  } catch (err) {
+    // Part/URL/ETag failures do not abort `signal`; cancel so the R2 body is not left open.
+    await reader.cancel(err instanceof Error ? err : undefined).catch(() => undefined);
+    throw err;
   } finally {
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already released when `cancel()` ran on the error path.
+    }
   }
 
   if (etags.length !== multipart.partUrls.length) {

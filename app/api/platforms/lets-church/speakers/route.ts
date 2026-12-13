@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { requireLetsChurchConnection } from '@/lib/platforms/lets-church-api';
+import {
+  requireLetsChurchConnection,
+  resolveLetsChurchChannelIdForSpeakers,
+} from '@/lib/platforms/lets-church-api';
 import {
   LETS_CHURCH_API_BASE,
   letsChurchAuthHeaders,
@@ -14,7 +17,8 @@ import type { LetsChurchSpeakerOption } from '@/lib/platforms/lets-church-option
 export type { LetsChurchSpeakerOption };
 
 /**
- * Lists Let's Church speakers for the connected channel.
+ * Lists Let's Church speakers for the connected channel (or a historically used channel).
+ * Pass `?channelId=` when remapping labels for an upload from a previous channel.
  * @param req - Incoming GET request.
  * @returns JSON list of speaker options.
  */
@@ -24,9 +28,24 @@ export async function GET(req: NextRequest) {
     return connection.response;
   }
 
+  const requestedChannelId = req.nextUrl.searchParams.get('channelId');
+  const channelId = await resolveLetsChurchChannelIdForSpeakers(
+    connection.userId,
+    connection.channelId,
+    requestedChannelId
+  );
+  if (!channelId) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'channelId is not the connected channel or a channel used by your uploads',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   try {
     const response = await fetch(
-      `${LETS_CHURCH_API_BASE}/channels/${encodeURIComponent(connection.channelId)}/speakers`,
+      `${LETS_CHURCH_API_BASE}/channels/${encodeURIComponent(channelId)}/speakers`,
       {
         method: 'GET',
         headers: letsChurchAuthHeaders(connection.apiKey),

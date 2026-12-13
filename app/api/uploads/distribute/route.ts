@@ -21,6 +21,7 @@ import {
   PlatformUploadDocumentTooLargeError,
   platformUploadDocumentJsonForCreateRow,
 } from '@/lib/platform-upload-document';
+import { getConnectedLetsChurchChannelId } from '@/lib/platforms/lets-church-api';
 
 /**
  * Allow long Let's Church transcriptReady polling inside `after()` on hosts that honor
@@ -121,6 +122,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     const targetPlatforms = uniquePlatforms(platforms);
+    const letsChurchChannelId = targetPlatforms.includes('lets_church')
+      ? await getConnectedLetsChurchChannelId(userId)
+      : undefined;
+    const createOptions = letsChurchChannelId ? { letsChurchChannelId } : undefined;
 
     const uploadJob = await findUploadJobForDistribution({
       userId,
@@ -141,7 +146,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     try {
       for (const platform of targetPlatforms) {
         platformUploadDocumentJsonForCreateRow(
-          distributeCreatePlatformUploadInput(uploadJob.id, draft, platform)
+          distributeCreatePlatformUploadInput(uploadJob.id, draft, platform, createOptions)
         );
       }
     } catch (err) {
@@ -170,7 +175,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // leaves the job in uploading/pending (retryable) instead of stuck distributing with no rows.
     const platformUploads = await ensurePlatformUploadsForJobTargets(
       targetPlatforms.map((platform) =>
-        distributeCreatePlatformUploadInput(uploadJob.id, draft, platform)
+        distributeCreatePlatformUploadInput(uploadJob.id, draft, platform, createOptions)
       )
     );
 

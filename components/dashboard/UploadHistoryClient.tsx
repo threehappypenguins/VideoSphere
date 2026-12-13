@@ -25,6 +25,8 @@ interface UploadHistoryPlatformItem {
   platformVideoId?: string;
   platformUrl?: string;
   sermonAudioAutoPublishOnProcessed?: boolean;
+  /** Let's Church channel used for this upload (distribute snapshot). */
+  letsChurchChannelId?: string;
 }
 
 interface UploadHistoryJobItem {
@@ -298,6 +300,7 @@ export function UploadHistoryClient() {
                     platform.platformVideoId?.trim() ? (
                       <LetsChurchSpeakerLabelsEditor
                         uploadId={platform.platformVideoId.trim()}
+                        channelId={platform.letsChurchChannelId}
                         className="mt-2"
                       />
                     ) : null}

@@ -806,6 +806,11 @@ export interface PlatformUpload {
   errorMessage: string | null;
   /** SermonAudio: auto-publish intent snapshot from distribute time. */
   sermonAudioAutoPublishOnProcessed?: boolean;
+  /**
+   * Let's Church: channel id used for this upload (snapshot at distribute).
+   * Speaker-label remapping in history must use this channel after reconnect.
+   */
+  letsChurchChannelId?: string;
   /** Provider resumable session URL/URI when a platform supports chunked resume. */
   resumableUploadUrl?: string | null;
   /** Last byte offset confirmed by the provider for an in-progress resumable upload. */

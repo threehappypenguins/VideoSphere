@@ -29,6 +29,7 @@ interface UploadHistoryPlatformItem {
   platformVideoId?: string;
   platformUrl?: string;
   sermonAudioAutoPublishOnProcessed?: boolean;
+  letsChurchChannelId?: string;
 }
 
 interface UploadHistoryJobItem {
@@ -105,6 +106,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
                 sermonAudioAutoPublishOnProcessed:
                   platformUpload.sermonAudioAutoPublishOnProcessed === true,
               }
+            : {}),
+          ...(platformUpload.platform === 'lets_church' && platformUpload.letsChurchChannelId
+            ? { letsChurchChannelId: platformUpload.letsChurchChannelId }
             : {}),
         };
       });

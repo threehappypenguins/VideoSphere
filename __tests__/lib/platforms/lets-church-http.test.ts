@@ -38,5 +38,11 @@ describe('lets-church-http', () => {
     ).toBe('https://q9z7.va.idrivee2-12.com/bucket/key');
     expect(resolveLetsChurchSignedPartUrl('https://evil.example/part')).toBeNull();
     expect(resolveLetsChurchSignedPartUrl('https://evil.idrivee2.example/part')).toBeNull();
+    expect(
+      resolveLetsChurchSignedPartUrl('https://ingest.lets.church:8443/part')
+    ).toBeNull();
+    expect(
+      resolveLetsChurchSignedPartUrl('https://ingest.lets.church:443/part')
+    ).toBe('https://ingest.lets.church/part');
   });
 });
