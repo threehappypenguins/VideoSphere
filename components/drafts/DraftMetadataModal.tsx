@@ -49,6 +49,7 @@ import {
 } from '@/lib/uploads/browser-multipart-upload';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
+import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
 import { SermonAudioSpeakerCombobox } from '@/components/drafts/SermonAudioSpeakerCombobox';
 import { SermonAudioCrossPublishFields } from '@/components/drafts/SermonAudioCrossPublishFields';
 import { SermonAudioSeriesCombobox } from '@/components/drafts/SermonAudioSeriesCombobox';
@@ -1049,6 +1050,28 @@ export function DraftMetadataModal({
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Retry failed');
+    } finally {
+      setRetryingUploadKey(null);
+    }
+  };
+
+  const retrySpeakerAttribution = async (uploadJobId: string) => {
+    const retryKey = `${uploadJobId}:lets_church:speaker-attribution`;
+    setRetryingUploadKey(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${uploadJobId}/retry-speaker-attribution`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'Speaker attribution retry failed');
+      }
+      toast.success('Speaker attribution retry started');
+      if (draftId) {
+        await loadUploadHistory(draftId);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Speaker attribution retry failed');
     } finally {
       setRetryingUploadKey(null);
     }
@@ -4901,6 +4924,17 @@ export function DraftMetadataModal({
                                   retryPlatformUpload(item.uploadJobId, platform.platform)
                                 }
                                 retryBusy={retryingUploadKey === retryKey}
+                                disabled={retryingUploadKey !== null}
+                              />
+                              <UploadHistoryLetsChurchAttributionRetry
+                                platform={platform.platform}
+                                status={platform.status}
+                                errorMessage={platform.errorMessage}
+                                onRetry={() => retrySpeakerAttribution(item.uploadJobId)}
+                                retryBusy={
+                                  retryingUploadKey ===
+                                  `${item.uploadJobId}:lets_church:speaker-attribution`
+                                }
                                 disabled={retryingUploadKey !== null}
                               />
                               {platform.status === 'failed' &&

@@ -33,6 +33,6 @@ API reference: [lets.church/about/api](https://lets.church/about/api) · [llms.t
 5. Select the channel to upload to, optionally set a label, then **Connect**.
 6. When creating or editing a draft, enable **Let's Church**, choose a speaker (required), and set license, series, dates, comments/downloads, and thumbnail as needed.
 
-After upload, VideoSphere marks the platform row `completed` and (when a speaker was selected) polls until **`transcriptReady`** is true, then attributes speakers via `primary-speaker` and `speaker-labels`. You can also remap diarized labels from upload history once the transcript is ready.
+After upload, VideoSphere marks the platform row `completed` and (when a speaker was selected) polls until **`transcriptReady`** is true (up to ~3 hours), then attributes speakers via `primary-speaker` and `speaker-labels`. If attribution times out or fails, upload history shows **Retry speaker attribution** without re-uploading the file. You can also remap diarized labels from upload history once the transcript is ready.
 
 See [Uploads, Livestreams & Distribution](/uploads-and-distribution).

@@ -64,6 +64,7 @@ import {
   attributeLetsChurchSpeakersAfterTranscript,
   uploadToLetsChurch,
 } from '@/lib/platforms/lets-church';
+import { LETS_CHURCH_SPEAKER_ATTRIBUTION_FAILURE_PREFIX } from '@/lib/platforms/lets-church-speaker-attribution';
 import { latestPlatformUploadsPerPlatform } from '@/lib/utils/platform-uploads';
 import {
   isPlatformUploadDistributionComplete,
@@ -306,7 +307,7 @@ function collectLetsChurchSpeakerAttributionTasks(
             err
           );
           try {
-            const note = `Speaker attribution failed: ${detail}`;
+            const note = `${LETS_CHURCH_SPEAKER_ATTRIBUTION_FAILURE_PREFIX} ${detail}`;
             await updatePlatformUploadStatus(
               platformUploadId,
               'completed',

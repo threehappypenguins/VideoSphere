@@ -13,6 +13,7 @@ import { platformLabel } from '@/lib/ui/platform-label';
 import { isPlatformUploadRowActive } from '@/lib/uploads/status';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
+import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
 import { LetsChurchSpeakerLabelsEditor } from '@/components/uploads/LetsChurchSpeakerLabelsEditor';
 
 interface UploadHistoryPlatformItem {
@@ -159,6 +160,26 @@ export function UploadHistoryClient() {
     }
   };
 
+  const retrySpeakerAttribution = async (jobId: string) => {
+    const retryKey = `${jobId}:lets_church:speaker-attribution`;
+    setRetryingJobId(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${jobId}/retry-speaker-attribution`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'Speaker attribution retry failed');
+      }
+      toast.success('Speaker attribution retry started');
+      await loadHistory();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Speaker attribution retry failed');
+    } finally {
+      setRetryingJobId(null);
+    }
+  };
+
   const toggleExpanded = (jobId: string) => {
     setExpandedJobIds((prev) => {
       const next = new Set(prev);
@@ -293,6 +314,16 @@ export function UploadHistoryClient() {
                       platform={platform}
                       onRetry={() => retryJob(job.uploadJobId, platform.platform)}
                       retryBusy={retryingJobId === retryKey}
+                      disabled={retryingJobId !== null}
+                    />
+                    <UploadHistoryLetsChurchAttributionRetry
+                      platform={platform.platform}
+                      status={platform.status}
+                      errorMessage={platform.errorMessage}
+                      onRetry={() => retrySpeakerAttribution(job.uploadJobId)}
+                      retryBusy={
+                        retryingJobId === `${job.uploadJobId}:lets_church:speaker-attribution`
+                      }
                       disabled={retryingJobId !== null}
                     />
                     {platform.platform === 'lets_church' &&
