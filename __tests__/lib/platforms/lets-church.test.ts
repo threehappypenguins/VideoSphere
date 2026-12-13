@@ -146,6 +146,58 @@ describe('uploadToLetsChurch', () => {
       error: { code: 'LETS_CHURCH_API_KEY_MISSING' },
     });
   });
+
+  it('aborts multipart when file complete returns non-2xx', async () => {
+    const fetchMock = vi.mocked(global.fetch);
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            upload: {
+              id: 'upload-1',
+              channelId: 'channel-1',
+              watchUrl: 'https://lets.church/watch/upload-1',
+            },
+            multipart: {
+              id: 'mp-1',
+              key: 'key-1',
+              partSize: 5,
+              partUrls: ['https://ingest.lets.church/part-1'],
+            },
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response('', {
+          status: 200,
+          headers: { ETag: '"etag-1"' },
+        })
+      )
+      .mockResolvedValueOnce(new Response('complete failed', { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const result = await uploadToLetsChurch({
+      videoStream: makeVideoStream(3),
+      contentLength: 3,
+      contentType: 'video/mp4',
+      metadata,
+      tokens,
+      channelId: 'channel-1',
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'LETS_CHURCH_COMPLETE_FAILED' },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${LETS_CHURCH_API_BASE}/channels/channel-1/uploads/upload-1/abort`,
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"id":"mp-1"'),
+      })
+    );
+  });
 });
 
 describe('pollLetsChurchTranscriptReady', () => {

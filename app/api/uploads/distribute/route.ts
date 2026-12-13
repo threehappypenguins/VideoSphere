@@ -22,6 +22,12 @@ import {
   platformUploadDocumentJsonForCreateRow,
 } from '@/lib/platform-upload-document';
 
+/**
+ * Allow long Let's Church transcriptReady polling inside `after()` on hosts that honor
+ * route segment config (poll budget is ~60 minutes).
+ */
+export const maxDuration = 3600;
+
 interface DistributeRequestBody {
   draftId: string;
   r2ObjectKey: string;

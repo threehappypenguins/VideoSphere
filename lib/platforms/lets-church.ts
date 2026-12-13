@@ -291,17 +291,23 @@ async function uploadThumbnailBeforeComplete(input: {
   signal?: AbortSignal;
 }): Promise<void> {
   const opened = await getObjectWebStream(input.thumbnailR2Key, { signal: input.signal });
+  const cancelOpenedStream = async () => {
+    await opened.stream.cancel().catch(() => undefined);
+  };
+
   const mimeType =
     input.thumbnailContentType?.trim() ||
     opened.contentType?.trim() ||
     'image/jpeg';
   if (mimeType !== 'image/jpeg' && mimeType !== 'image/png' && mimeType !== 'image/webp') {
+    await cancelOpenedStream();
     throw toPlatformUploadError(
       'LETS_CHURCH_THUMBNAIL_TYPE_UNSUPPORTED',
       `Let's Church thumbnails must be JPEG, PNG, or WebP (got ${mimeType}).`
     );
   }
   if (!(opened.contentLength > 0)) {
+    await cancelOpenedStream();
     throw toPlatformUploadError(
       'LETS_CHURCH_THUMBNAIL_EMPTY',
       "Let's Church thumbnail object is empty."
@@ -309,21 +315,28 @@ async function uploadThumbnailBeforeComplete(input: {
   }
 
   const startUrl = `${LETS_CHURCH_API_BASE}/channels/${encodeURIComponent(input.channelId)}/uploads/${encodeURIComponent(input.uploadId)}/thumbnail`;
-  const startRes = await fetchWithIdempotencyRetry(
-    startUrl,
-    {
-      method: 'POST',
-      headers: letsChurchJsonHeaders(input.apiKey),
-      body: JSON.stringify({
-        mimeType,
-        sizeBytes: opened.contentLength,
-        idempotencyKey: randomUUID(),
-      }),
-    },
-    input.signal
-  );
+  let startRes: Response;
+  try {
+    startRes = await fetchWithIdempotencyRetry(
+      startUrl,
+      {
+        method: 'POST',
+        headers: letsChurchJsonHeaders(input.apiKey),
+        body: JSON.stringify({
+          mimeType,
+          sizeBytes: opened.contentLength,
+          idempotencyKey: randomUUID(),
+        }),
+      },
+      input.signal
+    );
+  } catch (err) {
+    await cancelOpenedStream();
+    throw err;
+  }
 
   if (!startRes.ok) {
+    await cancelOpenedStream();
     throw toPlatformUploadError(
       'LETS_CHURCH_THUMBNAIL_START_FAILED',
       "Failed to start Let's Church thumbnail upload.",
@@ -343,6 +356,7 @@ async function uploadThumbnailBeforeComplete(input: {
     multipart.partUrls.length === 0 ||
     !(multipart.partSize > 0)
   ) {
+    await cancelOpenedStream();
     throw toPlatformUploadError(
       'LETS_CHURCH_THUMBNAIL_MULTIPART_INVALID',
       "Let's Church thumbnail create response was missing multipart upload details."
@@ -350,14 +364,8 @@ async function uploadThumbnailBeforeComplete(input: {
   }
 
   try {
-    const partETags = await putMultipartParts(
-      multipart,
-      async () => {
-        const again = await getObjectWebStream(input.thumbnailR2Key, { signal: input.signal });
-        return again.stream;
-      },
-      input.signal
-    );
+    // Reuse the metadata open for the PUT body — do not open a second R2 stream.
+    const partETags = await putMultipartParts(multipart, async () => opened.stream, input.signal);
 
     const completeRes = await fetchWithIdempotencyRetry(
       `${startUrl}/complete`,
@@ -381,6 +389,7 @@ async function uploadThumbnailBeforeComplete(input: {
       );
     }
   } catch (err) {
+    await cancelOpenedStream();
     await abortMultipartUpload({
       apiKey: input.apiKey,
       channelId: input.channelId,
@@ -584,15 +593,13 @@ export async function uploadToLetsChurch(
       );
 
       if (!completeRes.ok) {
-        return {
-          ok: false,
-          error: toPlatformUploadError(
-            'LETS_CHURCH_COMPLETE_FAILED',
-            "Failed to complete Let's Church file upload.",
-            completeRes.status,
-            await readLetsChurchApiErrorDetails(completeRes)
-          ),
-        };
+        // Throw so the catch aborts the remote multipart; a bare return would orphan parts.
+        throw toPlatformUploadError(
+          'LETS_CHURCH_COMPLETE_FAILED',
+          "Failed to complete Let's Church file upload.",
+          completeRes.status,
+          await readLetsChurchApiErrorDetails(completeRes)
+        );
       }
 
       return {
