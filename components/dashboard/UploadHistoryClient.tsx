@@ -14,7 +14,9 @@ import { isPlatformUploadRowActive } from '@/lib/uploads/status';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
 import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
+import { UploadHistorySermonAudioPublishRetry } from '@/components/uploads/UploadHistorySermonAudioPublishRetry';
 import { LetsChurchSpeakerLabelsEditor } from '@/components/uploads/LetsChurchSpeakerLabelsEditor';
+import { platformUploadNeedsSourceReupload } from '@/lib/uploads/platform-upload-failure';
 
 interface UploadHistoryPlatformItem {
   platform: ConnectedAccountPlatform;
@@ -180,6 +182,26 @@ export function UploadHistoryClient() {
     }
   };
 
+  const retrySermonAudioPublish = async (jobId: string) => {
+    const retryKey = `${jobId}:sermon_audio:publish`;
+    setRetryingJobId(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${jobId}/retry-sermon-audio-publish`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'SermonAudio publish retry failed');
+      }
+      toast.success('SermonAudio publish retry started');
+      await loadHistory();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'SermonAudio publish retry failed');
+    } finally {
+      setRetryingJobId(null);
+    }
+  };
+
   const toggleExpanded = (jobId: string) => {
     setExpandedJobIds((prev) => {
       const next = new Set(prev);
@@ -291,7 +313,13 @@ export function UploadHistoryClient() {
               />
               {job.platforms.map((platform) => {
                 const retryKey = `${job.uploadJobId}:${platform.platform}`;
-                const isExpired = platform.status === 'failed' && job.r2FileAvailable === false;
+                const needsReupload = platformUploadNeedsSourceReupload({
+                  platform: platform.platform,
+                  status: platform.status,
+                  r2FileAvailable: job.r2FileAvailable,
+                  platformVideoId: platform.platformVideoId,
+                  errorMessage: platform.errorMessage,
+                });
                 return (
                   <div key={retryKey} className="rounded-md border border-border bg-muted/30 p-3">
                     <p className="text-sm text-foreground">
@@ -304,7 +332,7 @@ export function UploadHistoryClient() {
                     {platform.errorMessage ? (
                       <p className="mt-1 text-xs text-red-600">{platform.errorMessage}</p>
                     ) : null}
-                    {isExpired ? (
+                    {needsReupload ? (
                       <p className="mt-2 text-xs font-medium text-amber-600">
                         Video file expired — please re-upload
                       </p>
@@ -326,6 +354,15 @@ export function UploadHistoryClient() {
                       }
                       disabled={retryingJobId !== null}
                     />
+                    <UploadHistorySermonAudioPublishRetry
+                      platform={platform.platform}
+                      status={platform.status}
+                      platformVideoId={platform.platformVideoId}
+                      errorMessage={platform.errorMessage}
+                      onRetry={() => retrySermonAudioPublish(job.uploadJobId)}
+                      retryBusy={retryingJobId === `${job.uploadJobId}:sermon_audio:publish`}
+                      disabled={retryingJobId !== null}
+                    />
                     {platform.platform === 'lets_church' &&
                     platform.status === 'completed' &&
                     platform.platformVideoId?.trim() ? (
@@ -335,7 +372,7 @@ export function UploadHistoryClient() {
                         className="mt-2"
                       />
                     ) : null}
-                    {platform.status === 'failed' && job.status !== 'failed' && !isExpired ? (
+                    {platform.status === 'failed' && job.status !== 'failed' && !needsReupload ? (
                       <p className="mt-2 text-xs text-muted-foreground">{platform.retryReason}</p>
                     ) : null}
                   </div>

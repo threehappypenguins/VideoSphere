@@ -50,6 +50,8 @@ import {
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
 import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
+import { UploadHistorySermonAudioPublishRetry } from '@/components/uploads/UploadHistorySermonAudioPublishRetry';
+import { platformUploadNeedsSourceReupload } from '@/lib/uploads/platform-upload-failure';
 import { SermonAudioSpeakerCombobox } from '@/components/drafts/SermonAudioSpeakerCombobox';
 import { SermonAudioCrossPublishFields } from '@/components/drafts/SermonAudioCrossPublishFields';
 import { SermonAudioSeriesCombobox } from '@/components/drafts/SermonAudioSeriesCombobox';
@@ -598,6 +600,8 @@ interface DraftUploadHistoryItem {
     retryable: boolean;
     retryReason: string;
     sermonAudioAutoPublishOnProcessed?: boolean;
+    platformVideoId?: string;
+    letsChurchChannelId?: string;
   }>;
 }
 
@@ -1072,6 +1076,28 @@ export function DraftMetadataModal({
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Speaker attribution retry failed');
+    } finally {
+      setRetryingUploadKey(null);
+    }
+  };
+
+  const retrySermonAudioPublish = async (uploadJobId: string) => {
+    const retryKey = `${uploadJobId}:sermon_audio:publish`;
+    setRetryingUploadKey(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${uploadJobId}/retry-sermon-audio-publish`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'SermonAudio publish retry failed');
+      }
+      toast.success('SermonAudio publish retry started');
+      if (draftId) {
+        await loadUploadHistory(draftId);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'SermonAudio publish retry failed');
     } finally {
       setRetryingUploadKey(null);
     }
@@ -4895,8 +4921,13 @@ export function DraftMetadataModal({
                         />
                         {item.platforms.map((platform) => {
                           const retryKey = `${item.uploadJobId}:${platform.platform}`;
-                          const isExpired =
-                            platform.status === 'failed' && item.r2FileAvailable === false;
+                          const needsReupload = platformUploadNeedsSourceReupload({
+                            platform: platform.platform,
+                            status: platform.status,
+                            r2FileAvailable: item.r2FileAvailable,
+                            platformVideoId: platform.platformVideoId,
+                            errorMessage: platform.errorMessage,
+                          });
                           return (
                             <div
                               key={retryKey}
@@ -4912,7 +4943,7 @@ export function DraftMetadataModal({
                               {platform.errorMessage ? (
                                 <p className="mt-1 text-xs text-red-600">{platform.errorMessage}</p>
                               ) : null}
-                              {isExpired ? (
+                              {needsReupload ? (
                                 <p className="mt-1 text-xs font-medium text-amber-600">
                                   Video file expired — please re-upload
                                 </p>
@@ -4937,9 +4968,21 @@ export function DraftMetadataModal({
                                 }
                                 disabled={retryingUploadKey !== null}
                               />
+                              <UploadHistorySermonAudioPublishRetry
+                                platform={platform.platform}
+                                status={platform.status}
+                                platformVideoId={platform.platformVideoId}
+                                errorMessage={platform.errorMessage}
+                                onRetry={() => retrySermonAudioPublish(item.uploadJobId)}
+                                retryBusy={
+                                  retryingUploadKey ===
+                                  `${item.uploadJobId}:sermon_audio:publish`
+                                }
+                                disabled={retryingUploadKey !== null}
+                              />
                               {platform.status === 'failed' &&
                               !(item.status === 'failed') &&
-                              !isExpired ? (
+                              !needsReupload ? (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {platform.retryReason}
                                 </p>

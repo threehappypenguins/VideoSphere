@@ -25,9 +25,9 @@ const SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS = 30_000;
  * Mirror of {@link SERMONAUDIO_PROCESSING_MAX_ATTEMPTS} in `lib/platforms/sermon-audio.ts`.
  * Duplicated here so startup reconciliation stays off the sermon-audio import graph (R2/streams).
  */
-const SERMONAUDIO_PROCESSING_MAX_ATTEMPTS = 120;
+const SERMONAUDIO_PROCESSING_MAX_ATTEMPTS = 360;
 
-/** Poll budget (~1h) plus buffer so healthy auto-publish runs are not marked failed at 30m. */
+/** Poll budget (~3h) plus buffer so healthy auto-publish runs are not marked failed early. */
 const DEFAULT_SERMONAUDIO_UNPUBLISHED_STALE_RECONCILE_MS =
   SERMONAUDIO_PROCESSING_MAX_ATTEMPTS * SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS + 30 * 60 * 1000;
 

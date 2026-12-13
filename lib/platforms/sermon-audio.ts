@@ -32,8 +32,11 @@ export const SERMONAUDIO_TOKEN_EXPIRY = '9999-12-31T00:00:00.000Z';
 /** Default delay between SermonAudio processing polls (30 seconds). */
 export const SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS = 30_000;
 
-/** Default maximum SermonAudio processing poll attempts (120 × 30s ≈ 1 hour). */
-export const SERMONAUDIO_PROCESSING_MAX_ATTEMPTS = 120;
+/**
+ * Default maximum SermonAudio processing poll attempts (360 × 30s ≈ 3 hours).
+ * Long / multi-GB sermons often need well over 60 minutes of post-upload transcoding.
+ */
+export const SERMONAUDIO_PROCESSING_MAX_ATTEMPTS = 360;
 
 interface UploadToSermonAudioInput {
   videoStream: ReadableStream<Uint8Array>;
