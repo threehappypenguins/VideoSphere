@@ -137,7 +137,7 @@ export function LetsChurchSpeakerLabelsEditor({
     return (
       <div className={className}>
         <p className="mt-2 text-xs text-muted-foreground">
-          Speaker labels will appear once the transcript is ready on Let's Church.
+          Speaker labels will appear once the transcript is ready on Let&apos;s Church.
         </p>
         <button
           type="button"

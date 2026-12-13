@@ -20,6 +20,7 @@ interface LetsChurchSpeakerComboboxProps {
   speakerName: string;
   onSpeakerChange: (value: LetsChurchSpeakerValue) => void;
   invalid?: boolean;
+  /** When true, exposes `aria-required` on the search input for assistive technology. */
   required?: boolean;
   className?: string;
 }
@@ -114,7 +115,6 @@ export function LetsChurchSpeakerCombobox({
         <button
           id={id}
           type="button"
-          aria-required={required || undefined}
           className={cn(
             className,
             // `!flex` + absolute chevron: fieldBorderClass includes `block`, which otherwise
@@ -140,6 +140,7 @@ export function LetsChurchSpeakerCombobox({
           placeholder="Search or create…"
           className="mb-2"
           aria-controls={listboxId}
+          aria-required={required || undefined}
         />
         {error ? (
           <p className="mb-2 text-xs text-destructive" role="alert">
