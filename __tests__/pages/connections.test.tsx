@@ -124,6 +124,7 @@ describe('ConnectionsPage', () => {
       render(page);
       expect(getPlatformsInSection('Video Platforms')).toEqual([
         'facebook',
+        'lets_church',
         'sermon_audio',
         'vimeo',
         'youtube',
@@ -172,6 +173,7 @@ describe('ConnectionsPage', () => {
       expect(getPlatformsInSection('Video Platforms')).toEqual([
         'facebook',
         'youtube',
+        'lets_church',
         'sermon_audio',
         'vimeo',
       ]);
