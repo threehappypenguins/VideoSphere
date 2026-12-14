@@ -18,6 +18,7 @@ import {
   parseDraftTargetsFromRequestBody,
   parseBackupNamingFromRequestBody,
   parsePlatformsFromRequestBody,
+  parseRecordedDateFromRequestBody,
   parseTagsFromRequestBody,
   resolveDraftTitleForStorage,
 } from '@/lib/draft-upload-metadata';
@@ -115,6 +116,7 @@ export async function POST(req: NextRequest) {
     platforms,
     tags,
     labels,
+    recordedDate,
     minimal,
     backupNaming,
   } = body as Record<string, unknown>;
@@ -193,6 +195,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(errRes, { status: 400 });
   }
 
+  const recordedDateParse = parseRecordedDateFromRequestBody(recordedDate);
+  if (recordedDateParse.ok === false) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: recordedDateParse.error,
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   const resolvedTitle = resolveDraftTitleForStorage({
     title: trimmedTitle,
     targets: targetsParse.value,
@@ -209,12 +221,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const recordedDateValue =
+      typeof recordedDateParse.value === 'string' ? recordedDateParse.value : undefined;
+
     const draft = await createDraft({
       userId,
       targets: targetsParse.value,
       title: trimmedTitle,
       description: (description as string | undefined) ?? '',
       tags: tagsParse.value,
+      ...(recordedDateValue !== undefined ? { recordedDate: recordedDateValue } : {}),
       labels: labelsParse.value,
       ...(isPlatformUploadVisibility(visibility) ? { visibility } : {}),
       platforms: platformsParse.value,

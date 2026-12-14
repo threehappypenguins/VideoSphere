@@ -1,4 +1,5 @@
 import type { ConnectedAccountPlatform, DraftPlatforms, PlatformUploadVisibility } from '@/types';
+import { resolveDraftDateForPlatform } from '@/lib/draft-date';
 import { DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER } from '@/lib/draft-title';
 import { platformLabel } from '@/lib/ui/platform-label';
 
@@ -27,6 +28,8 @@ export interface DraftUploadValidationInput {
   title: string;
   description: string;
   tags: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`). */
+  recordedDate?: string;
   visibility: PlatformUploadVisibility;
   targets: ConnectedAccountPlatform[];
   platforms: DraftPlatforms;
@@ -135,10 +138,18 @@ export function validateDraftForUpload(
         message: 'Speaker is required for SermonAudio before upload.',
       });
     }
+    const resolvedPreachDate = resolveDraftDateForPlatform(
+      {
+        recordedDate: draft.recordedDate,
+        targets: draft.targets,
+        platforms: draft.platforms,
+      },
+      'sermon_audio'
+    );
     pushIfEmpty(
       issues,
-      'sermon_audio.preachDate',
-      sa?.preachDate,
+      'recordedDate',
+      resolvedPreachDate,
       'Date recorded is required for SermonAudio before upload.'
     );
     pushIfEmpty(

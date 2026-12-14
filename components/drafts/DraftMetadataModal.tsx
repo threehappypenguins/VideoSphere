@@ -26,6 +26,11 @@ import {
   normalizeBackupFileNameSettings,
   todayCalendarDateString,
 } from '@/lib/backup-filename';
+import {
+  DRAFT_DATE_OVERRIDE_PLATFORM_ORDER,
+  isDraftDateOverridePlatform,
+  type DraftDateOverridePlatform,
+} from '@/lib/draft-date';
 import type { VimeoCategoryOption } from '@/lib/platforms/vimeo-categories';
 import { vimeoCategorySlugFromUri } from '@/lib/platforms/vimeo-categories';
 import type { VimeoLicenseOption } from '@/lib/platforms/vimeo-licenses';
@@ -196,6 +201,11 @@ export interface DraftEditorValues {
   title: string;
   description: string;
   tags: string[];
+  /**
+   * Shared calendar / recording date (`YYYY-MM-DD`) for date-capable platforms.
+   * Overridable per platform via `platforms.*.dateOverride`.
+   */
+  recordedDate?: string;
   /** Organizational labels for grouping drafts in VideoSphere (not sent to platforms). */
   labels?: string[];
   visibility: Draft['visibility'];
@@ -383,6 +393,13 @@ function platformUsesSharedThumbnail(fields: PerPlatformOverrides | undefined): 
   return key === undefined || key === null;
 }
 
+function platformUsesSharedDate(
+  fields: { dateOverride?: string | null } | undefined
+): boolean {
+  const override = fields?.dateOverride;
+  return override === undefined || override === null;
+}
+
 function sortOverridePlatforms(platforms: OverridePlatform[]): OverridePlatform[] {
   return [...platforms].sort(
     (a, b) => OVERRIDE_PLATFORM_ORDER.indexOf(a) - OVERRIDE_PLATFORM_ORDER.indexOf(b)
@@ -425,7 +442,12 @@ function uploadFieldFocusId(field: DraftUploadFieldKey): string | null {
   if (field.startsWith('visibility:'))
     return `edit-visibility-${field.slice('visibility:'.length)}`;
   if (field === 'sermon_audio.speakerName') return 'draft-sermon-audio-speaker';
-  if (field === 'sermon_audio.preachDate') return 'draft-sermon-audio-preach-date';
+  if (field === 'recordedDate' || field === 'sermon_audio.preachDate') {
+    return 'edit-recorded-date';
+  }
+  if (field.startsWith('recordedDate:')) {
+    return `edit-recorded-date-${field.slice('recordedDate:'.length)}`;
+  }
   if (field === 'sermon_audio.eventType') return 'draft-sermon-audio-event-type';
   if (field === 'sermon_audio.languageCode') return 'draft-sermon-audio-language';
   if (field === 'lets_church.speakerId') return 'draft-lets-church-speaker';
@@ -446,32 +468,6 @@ function datetimeLocalValueToIso(local: string): string | undefined {
   if (!local) return undefined;
   const date = new Date(local);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-}
-
-/**
- * Returns a `YYYY-MM-DD` value for a date input from a stored ISO or date-only string.
- * @param value - Stored publish date (`YYYY-MM-DD` or ISO date-time).
- * @returns Date input value, or empty string when unset/invalid.
- */
-function toDateInputValue(value: string | undefined): string {
-  if (!value?.trim()) return '';
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/**
- * Normalizes a date input value to `YYYY-MM-DD`, or undefined when empty/invalid.
- * @param local - Value from `<input type="date">`.
- * @returns Date-only string, or undefined.
- */
-function dateInputValueToStored(local: string): string | undefined {
-  const trimmed = local.trim();
-  if (!trimmed) return undefined;
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
 }
 
 /** Human-readable local time zone name for schedule help text (e.g. "Atlantic Standard Time"). */
@@ -1704,10 +1700,28 @@ export function DraftMetadataModal({
     onChange,
     value,
     value?.platforms.sermon_audio?.eventType,
-    value?.platforms.sermon_audio?.preachDate,
     value?.platforms.sermon_audio?.languageCode,
     value?.targets,
   ]);
+
+  useEffect(() => {
+    if (!value) return;
+    const needsDateDefault =
+      value.targets.includes('sermon_audio') ||
+      value.targets.some(isBackupTarget);
+    if (!needsDateDefault) return;
+    if ((value.recordedDate ?? '').trim() !== '') return;
+    const hasOverride = DRAFT_DATE_OVERRIDE_PLATFORM_ORDER.some((platform) => {
+      if (!value.targets.includes(platform)) return false;
+      const override = value.platforms[platform]?.dateOverride;
+      return override !== undefined && override !== null && override.trim() !== '';
+    });
+    if (hasOverride) return;
+    onChange({
+      ...value,
+      recordedDate: todayCalendarDateString(),
+    });
+  }, [onChange, value, value?.recordedDate, value?.targets, value?.platforms]);
 
   const selectedOverridePlatforms = useMemo(() => {
     if (!value) return [] as OverridePlatform[];
@@ -1734,12 +1748,32 @@ export function DraftMetadataModal({
     [selectedTitleTargetPlatforms]
   );
 
+  const selectedDateTargetPlatforms = useMemo(() => {
+    if (!value) return [] as DraftDateOverridePlatform[];
+    const letsChurchInScheduleMode =
+      value.targets.includes('lets_church') &&
+      (letsChurchPublishMode === 'schedule' ||
+        Boolean(value.platforms.lets_church?.scheduledPublishAt?.trim()));
+    return DRAFT_DATE_OVERRIDE_PLATFORM_ORDER.filter((platform) => {
+      if (!value.targets.includes(platform)) return false;
+      if (platform === 'lets_church' && letsChurchInScheduleMode) return false;
+      return true;
+    });
+  }, [value, letsChurchPublishMode]);
+
   const usesSharedTitleGlobally = useMemo(() => {
     if (selectedTitleTargetPlatforms.length < 2) return true;
     return selectedTitleTargetPlatforms.every((platform) =>
       platformUsesSharedTitle(value?.platforms[platform])
     );
   }, [selectedTitleTargetPlatforms, value?.platforms]);
+
+  const usesSharedDateGlobally = useMemo(() => {
+    if (selectedDateTargetPlatforms.length < 2) return true;
+    return selectedDateTargetPlatforms.every((platform) =>
+      platformUsesSharedDate(value?.platforms[platform])
+    );
+  }, [selectedDateTargetPlatforms, value?.platforms]);
 
   const usesSharedDescriptionGlobally = useMemo(() => {
     if (selectedOverridePlatforms.length < 2) return true;
@@ -1762,6 +1796,10 @@ export function DraftMetadataModal({
     );
   }, [selectedPrivacyPlatforms, value?.platforms]);
 
+  const showDateField = selectedDateTargetPlatforms.length > 0;
+  const showDateSharedCheckbox = selectedDateTargetPlatforms.length >= 2;
+  const showPerPlatformDate = showDateSharedCheckbox && !usesSharedDateGlobally;
+  const dateFieldRequired = selectedDateTargetPlatforms.includes('sermon_audio');
   const showTitleSharedCheckbox = selectedTitleTargetPlatforms.length >= 2;
   const showPerPlatformTitle = showTitleSharedCheckbox && !usesSharedTitleGlobally;
   const showPerPlatformDescription =
@@ -1895,8 +1933,31 @@ export function DraftMetadataModal({
   const showLetsChurchFields = value?.targets.includes('lets_church') ?? false;
   const showBackupFileNameFields = value?.targets.some(isBackupTarget) ?? false;
   const backupNaming = normalizeBackupFileNameSettings(value?.backupNaming);
-  const effectiveBackupDatePrefix = backupNaming.datePrefixDate ?? todayCalendarDateString();
-  const showBackupDatePicker =
+  const effectiveBackupDatePrefix = useMemo(() => {
+    if (!value) return backupNaming.datePrefixDate ?? todayCalendarDateString();
+    if (usesSharedDateGlobally || !showPerPlatformDate) {
+      const shared = value.recordedDate?.trim();
+      if (shared) return shared;
+    } else {
+      for (const platform of selectedBackupTitlePlatforms) {
+        if (!isDraftDateOverridePlatform(platform)) continue;
+        const override = value.platforms[platform]?.dateOverride;
+        if (override !== undefined && override !== null && override.trim() !== '') {
+          return override.trim();
+        }
+      }
+      const shared = value.recordedDate?.trim();
+      if (shared) return shared;
+    }
+    return backupNaming.datePrefixDate ?? todayCalendarDateString();
+  }, [
+    value,
+    backupNaming.datePrefixDate,
+    usesSharedDateGlobally,
+    showPerPlatformDate,
+    selectedBackupTitlePlatforms,
+  ]);
+  const showBackupDateFormatControls =
     (backupNaming.datePrefixEnabled ?? true) || (backupNaming.yearFolderEnabled ?? true);
   const backupPreviewTitle = useMemo(() => {
     if (!value || selectedBackupTitlePlatforms.length === 0) return 'Title of Video';
@@ -2015,6 +2076,54 @@ export function DraftMetadataModal({
           ...patch,
         },
       },
+    });
+  };
+
+  const updateDateOverridePlatformFields = (
+    platform: DraftDateOverridePlatform,
+    patch: { dateOverride?: string | null }
+  ) => {
+    if (!value) return;
+    onChange({
+      ...value,
+      platforms: {
+        ...value.platforms,
+        [platform]: {
+          ...value.platforms[platform],
+          ...patch,
+        },
+      },
+    });
+  };
+
+  const setUseSharedDate = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextRecordedDate = value.recordedDate ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_DATE_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedDateTargetPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.dateOverride;
+        if (override !== undefined && override !== null) {
+          nextRecordedDate = override;
+          break;
+        }
+      }
+    }
+    for (const platform of selectedDateTargetPlatforms) {
+      const current = nextPlatforms[platform] ?? {};
+      const next = useShared
+        ? { ...current, dateOverride: null as string | null }
+        : { ...current, dateOverride: value.recordedDate ?? '' };
+      nextPlatforms = { ...nextPlatforms, [platform]: next };
+    }
+
+    const trimmed = nextRecordedDate.trim();
+    onChange({
+      ...value,
+      recordedDate: trimmed === '' ? undefined : trimmed,
+      platforms: nextPlatforms,
     });
   };
 
@@ -2495,7 +2604,6 @@ export function DraftMetadataModal({
     'defaultAudioLanguage',
     youtubeAccountDefaults?.defaultAudioLanguage
   );
-  const youtubeRecordingDateValue = youtubeFields?.recordingDate ?? '';
   const youtubeLicenseValue = youtubeFields?.license ?? youtubeAccountDefaults?.license;
   const youtubeEmbeddableValue = youtubeFields?.embeddable ?? youtubeAccountDefaults?.embeddable;
   const youtubeNotifySubscribersValue = youtubeFields?.notifySubscribers !== false;
@@ -2892,6 +3000,7 @@ export function DraftMetadataModal({
       title: value.title,
       description: value.description,
       tags: value.tags,
+      recordedDate: value.recordedDate,
       visibility: value.visibility,
       targets: value.targets,
       platforms: value.platforms,
@@ -3968,33 +4077,6 @@ export function DraftMetadataModal({
             </div>
 
             <div className="space-y-3">
-              <p className="text-sm font-medium text-foreground">Recording date</p>
-              <div className="flex gap-2">
-                <input
-                  id="draft-youtube-recording-date"
-                  type="date"
-                  aria-label="Recording date"
-                  value={youtubeRecordingDateValue}
-                  onChange={(event) =>
-                    updateYouTubeFields({
-                      recordingDate: event.target.value || undefined,
-                    })
-                  }
-                  className={cn(fieldBorderClass('youtube.recordingDate'), 'flex-1')}
-                />
-                {youtubeRecordingDateValue !== '' ? (
-                  <button
-                    type="button"
-                    className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
-                    onClick={() => updateYouTubeFields({ recordingDate: undefined })}
-                  >
-                    Clear
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="space-y-3">
               <p className="text-sm font-medium text-foreground">License</p>
               <Select
                 value={youtubeLicenseValue}
@@ -4408,27 +4490,6 @@ export function DraftMetadataModal({
       </div>
       <div>
         <label
-          htmlFor="draft-sermon-audio-preach-date"
-          className="text-sm font-medium text-foreground"
-        >
-          Date Recorded
-          <RequiredFieldMarker />
-        </label>
-        <input
-          id="draft-sermon-audio-preach-date"
-          type="date"
-          value={sermonAudioFields?.preachDate ?? ''}
-          required
-          onChange={(event) => {
-            clearUploadFieldError('sermon_audio.preachDate');
-            updateSermonAudioFields({ preachDate: event.target.value });
-          }}
-          aria-invalid={uploadFieldErrors.has('sermon_audio.preachDate')}
-          className={fieldBorderClass('sermon_audio.preachDate')}
-        />
-      </div>
-      <div>
-        <label
           htmlFor="draft-sermon-audio-event-type"
           className="text-sm font-medium text-foreground"
         >
@@ -4770,7 +4831,10 @@ export function DraftMetadataModal({
             aria-pressed={letsChurchPublishMode === 'now'}
             onClick={() => {
               setLetsChurchPublishMode('now');
-              updateLetsChurchFields({ scheduledPublishAt: undefined });
+              updateLetsChurchFields({
+                scheduledPublishAt: undefined,
+                publishedAt: undefined,
+              });
             }}
             className={cn(
               'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
@@ -4791,6 +4855,7 @@ export function DraftMetadataModal({
                 datetimeLocalValueToIso(defaultLetsChurchScheduleLocalValue());
               updateLetsChurchFields({
                 publishedAt: undefined,
+                dateOverride: null,
                 scheduledPublishAt: nextSchedule,
               });
             }}
@@ -4805,23 +4870,10 @@ export function DraftMetadataModal({
           </button>
         </div>
         {letsChurchPublishMode === 'now' ? (
-          <div>
-            <label
-              htmlFor="draft-lets-church-published-at"
-              className="text-sm font-medium text-foreground"
-            >
-              Published Date
-            </label>
-            <input
-              id="draft-lets-church-published-at"
-              type="date"
-              value={toDateInputValue(letsChurchFields?.publishedAt)}
-              onChange={(event) =>
-                updateLetsChurchFields({ publishedAt: dateInputValueToStored(event.target.value) })
-              }
-              className={fieldBorderClass('lets_church.publishedAt')}
-            />
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Published date uses the shared date above the title
+            {showPerPlatformDate ? ' (or the Let\'s Church date when set per platform)' : ''}.
+          </p>
         ) : (
           <div>
             <label
@@ -5190,11 +5242,17 @@ export function DraftMetadataModal({
                           checked={backupNaming.yearFolderEnabled ?? true}
                           onChange={(event) => {
                             const enabled = event.target.checked;
-                            updateBackupNaming({
+                            if (!value) return;
+                            const nextNaming = normalizeBackupFileNameSettings({
+                              ...backupNaming,
                               yearFolderEnabled: enabled,
-                              ...(enabled && !backupNaming.datePrefixDate
-                                ? { datePrefixDate: todayCalendarDateString() }
+                            });
+                            onChange({
+                              ...value,
+                              ...(enabled && !(value.recordedDate ?? '').trim()
+                                ? { recordedDate: todayCalendarDateString() }
                                 : {}),
+                              backupNaming: nextNaming,
                             });
                           }}
                         />
@@ -5206,106 +5264,98 @@ export function DraftMetadataModal({
                           checked={backupNaming.datePrefixEnabled ?? true}
                           onChange={(event) => {
                             const enabled = event.target.checked;
-                            updateBackupNaming({
+                            if (!value) return;
+                            const nextNaming = normalizeBackupFileNameSettings({
+                              ...backupNaming,
                               datePrefixEnabled: enabled,
-                              ...(enabled && !backupNaming.datePrefixDate
-                                ? { datePrefixDate: todayCalendarDateString() }
+                            });
+                            onChange({
+                              ...value,
+                              ...(enabled && !(value.recordedDate ?? '').trim()
+                                ? { recordedDate: todayCalendarDateString() }
                                 : {}),
+                              backupNaming: nextNaming,
                             });
                           }}
                         />
                         Include date prefix
                       </label>
                     </div>
-                    {showBackupDatePicker ? (
+                    {showBackupDateFormatControls && backupNaming.datePrefixEnabled !== false ? (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <p className="w-full text-xs text-muted-foreground">
+                          Date comes from the shared date above the title
+                          {showPerPlatformDate
+                            ? ' (or the per-destination date when set separately)'
+                            : ''}
+                          .
+                        </p>
                         <div className="flex items-center gap-2">
                           <label
-                            htmlFor="backup-date-prefix"
+                            htmlFor="backup-date-format"
                             className="text-xs text-muted-foreground"
                           >
-                            Date
+                            Date format
                           </label>
-                          <input
-                            id="backup-date-prefix"
-                            type="date"
-                            value={effectiveBackupDatePrefix}
-                            onChange={(event) =>
-                              updateBackupNaming({ datePrefixDate: event.target.value })
+                          <Select
+                            value={backupNaming.dateFormat ?? 'YYYYMMDD'}
+                            onValueChange={(next) =>
+                              updateBackupNaming({ dateFormat: next as BackupDateFormat })
                             }
-                            className="rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground"
-                          />
+                          >
+                            <SelectTrigger id="backup-date-format" className="h-8 w-[9.5rem]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {BACKUP_DATE_FORMAT_OPTIONS.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        {backupNaming.datePrefixEnabled !== false ? (
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <div className="flex items-center gap-2">
-                              <label
-                                htmlFor="backup-date-format"
-                                className="text-xs text-muted-foreground"
-                              >
-                                Date format
-                              </label>
-                              <Select
-                                value={backupNaming.dateFormat ?? 'YYYYMMDD'}
-                                onValueChange={(next) =>
-                                  updateBackupNaming({ dateFormat: next as BackupDateFormat })
-                                }
-                              >
-                                <SelectTrigger id="backup-date-format" className="h-8 w-[9.5rem]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {BACKUP_DATE_FORMAT_OPTIONS.map((option) => (
-                                    <SelectItem key={option.value} value={option.value}>
-                                      {option.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <label className="inline-flex items-center gap-2 text-sm text-foreground">
-                              <input
-                                type="checkbox"
-                                checked={backupNaming.dateSuffixEnabled === true}
-                                onChange={(event) => {
-                                  const enabled = event.target.checked;
-                                  updateBackupNaming({
-                                    dateSuffixEnabled: enabled,
-                                    ...(enabled && !backupNaming.dateSuffix
-                                      ? { dateSuffix: 'AM' }
-                                      : {}),
-                                  });
-                                }}
-                              />
-                              Include date suffix
+                        <label className="inline-flex items-center gap-2 text-sm text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={backupNaming.dateSuffixEnabled === true}
+                            onChange={(event) => {
+                              const enabled = event.target.checked;
+                              updateBackupNaming({
+                                dateSuffixEnabled: enabled,
+                                ...(enabled && !backupNaming.dateSuffix
+                                  ? { dateSuffix: 'AM' }
+                                  : {}),
+                              });
+                            }}
+                          />
+                          Include date suffix
+                        </label>
+                        {backupNaming.dateSuffixEnabled ? (
+                          <div className="flex items-center gap-2">
+                            <label
+                              htmlFor="backup-date-suffix"
+                              className="text-xs text-muted-foreground"
+                            >
+                              Date suffix
                             </label>
-                            {backupNaming.dateSuffixEnabled ? (
-                              <div className="flex items-center gap-2">
-                                <label
-                                  htmlFor="backup-date-suffix"
-                                  className="text-xs text-muted-foreground"
-                                >
-                                  Date suffix
-                                </label>
-                                <Select
-                                  value={backupNaming.dateSuffix ?? 'AM'}
-                                  onValueChange={(next) =>
-                                    updateBackupNaming({ dateSuffix: next as BackupDateSuffix })
-                                  }
-                                >
-                                  <SelectTrigger id="backup-date-suffix" className="h-8 w-[6.5rem]">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {BACKUP_DATE_SUFFIX_OPTIONS.map((option) => (
-                                      <SelectItem key={option.value} value={option.value}>
-                                        {option.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            ) : null}
+                            <Select
+                              value={backupNaming.dateSuffix ?? 'AM'}
+                              onValueChange={(next) =>
+                                updateBackupNaming({ dateSuffix: next as BackupDateSuffix })
+                              }
+                            >
+                              <SelectTrigger id="backup-date-suffix" className="h-8 w-[6.5rem]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {BACKUP_DATE_SUFFIX_OPTIONS.map((option) => (
+                                  <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </div>
                         ) : null}
                       </div>
@@ -5443,6 +5493,116 @@ export function DraftMetadataModal({
               </DraftModalCard>
             ) : null}
             <DraftModalCard>
+              {showDateField ? (
+                <div className="mb-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label
+                      htmlFor="edit-recorded-date"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      Date
+                      {dateFieldRequired ? <RequiredFieldMarker /> : null}
+                    </label>
+                    {showDateSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedDateGlobally}
+                        onChange={setUseSharedDate}
+                        hint="When checked, all selected targets share one date. Uncheck to set a date per platform."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformDate ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedDateTargetPlatforms.map((platform) => {
+                        const platformFields = value.platforms[platform];
+                        const fieldKey = `recordedDate:${platform}` as DraftUploadFieldKey;
+                        const platformDate =
+                          platformFields?.dateOverride ?? value.recordedDate ?? '';
+                        return (
+                          <div key={platform}>
+                            <label
+                              htmlFor={`edit-recorded-date-${platform}`}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                            >
+                              <span className="sr-only">Date — </span>
+                              <TitleTargetPlatformLabel
+                                platform={platform}
+                                isShort={platform === 'youtube' ? youtubeIsShort : undefined}
+                              />
+                            </label>
+                            <div className="mt-1 flex gap-2">
+                              <input
+                                id={`edit-recorded-date-${platform}`}
+                                type="date"
+                                value={platformDate}
+                                required={platform === 'sermon_audio'}
+                                onChange={(event) => {
+                                  clearUploadFieldError(fieldKey);
+                                  clearUploadFieldError('recordedDate');
+                                  updateDateOverridePlatformFields(platform, {
+                                    dateOverride: event.target.value,
+                                  });
+                                }}
+                                aria-invalid={
+                                  uploadFieldErrors.has(fieldKey) ||
+                                  uploadFieldErrors.has('recordedDate')
+                                }
+                                className={cn(fieldBorderClass(fieldKey), 'flex-1')}
+                              />
+                              {platformDate !== '' && platform !== 'sermon_audio' ? (
+                                <button
+                                  type="button"
+                                  className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
+                                  onClick={() =>
+                                    updateDateOverridePlatformFields(platform, {
+                                      dateOverride: '',
+                                    })
+                                  }
+                                >
+                                  Clear
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        id="edit-recorded-date"
+                        type="date"
+                        value={value.recordedDate ?? ''}
+                        required={dateFieldRequired}
+                        onChange={(event) => {
+                          clearUploadFieldError('recordedDate');
+                          const next = event.target.value;
+                          onChange({
+                            ...value,
+                            recordedDate: next === '' ? undefined : next,
+                          });
+                        }}
+                        aria-invalid={uploadFieldErrors.has('recordedDate')}
+                        className={cn(fieldBorderClass('recordedDate'), 'flex-1')}
+                      />
+                      {(value.recordedDate ?? '') !== '' && !dateFieldRequired ? (
+                        <button
+                          type="button"
+                          className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
+                          onClick={() =>
+                            onChange({
+                              ...value,
+                              recordedDate: undefined,
+                            })
+                          }
+                        >
+                          Clear
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <label htmlFor="edit-title" className="text-sm font-medium text-foreground">
                   Title

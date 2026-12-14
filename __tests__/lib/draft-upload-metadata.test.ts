@@ -815,7 +815,7 @@ describe('draft-upload-metadata', () => {
     expect(meta.playlistIds).toEqual(['PLabc123']);
   });
 
-  it('buildMetadataForPlatform passes recordingDate for YouTube when set', () => {
+  it('buildMetadataForPlatform passes recordingDate for YouTube from shared recordedDate', () => {
     const draft: Draft = {
       id: 'd1',
       userId: 'u1',
@@ -823,10 +823,31 @@ describe('draft-upload-metadata', () => {
       title: 'T',
       description: 'D',
       tags: [],
+      recordedDate: '2025-06-08',
+      visibility: 'public',
+      platforms: {
+        youtube: {},
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    expect(buildMetadataForPlatform(draft, 'youtube').recordingDate).toBe('2025-06-08');
+  });
+
+  it('buildMetadataForPlatform prefers YouTube dateOverride over shared recordedDate', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['youtube'],
+      title: 'T',
+      description: 'D',
+      tags: [],
+      recordedDate: '2025-01-01',
       visibility: 'public',
       platforms: {
         youtube: {
-          recordingDate: '2025-06-08',
+          dateOverride: '2025-06-08',
         },
       },
       $createdAt: '2000-01-01T00:00:00.000Z',
@@ -855,28 +876,28 @@ describe('draft-upload-metadata', () => {
     expect(buildMetadataForPlatform(draft, 'youtube').recordingDate).toBeUndefined();
   });
 
-  it('normalizeDraftPlatforms preserves YouTube recordingDate', () => {
+  it('normalizeDraftPlatforms migrates YouTube recordingDate into dateOverride', () => {
     expect(
       normalizeDraftPlatforms({
         youtube: { recordingDate: '2025-06-08' },
-      }).youtube?.recordingDate
-    ).toBe('2025-06-08');
+      }).youtube
+    ).toEqual({ dateOverride: '2025-06-08' });
   });
 
-  it('mergeDraftPlatformsPatch updates YouTube recordingDate', () => {
+  it('mergeDraftPlatformsPatch updates YouTube dateOverride from legacy recordingDate', () => {
     expect(
       mergeDraftPlatformsPatch({ youtube: {} }, { youtube: { recordingDate: '2025-06-08' } })
-        .youtube?.recordingDate
+        .youtube?.dateOverride
     ).toBe('2025-06-08');
   });
 
-  it('mergeDraftPlatformsPatch clears YouTube recordingDate with empty string', () => {
+  it('mergeDraftPlatformsPatch clears YouTube dateOverride with empty string', () => {
     expect(
       mergeDraftPlatformsPatch(
-        { youtube: { recordingDate: '2025-06-08' } },
-        { youtube: { recordingDate: '' } }
-      ).youtube?.recordingDate
-    ).toBeUndefined();
+        { youtube: { dateOverride: '2025-06-08' } },
+        { youtube: { dateOverride: '' } }
+      ).youtube?.dateOverride
+    ).toBe('');
   });
 
   it('mergeDraftPlatformsPatch persists YouTube isShort when true', () => {
@@ -1080,7 +1101,7 @@ describe('draft-upload-metadata', () => {
       sermon_audio: {
         speakerName: 'Rev. Smith',
         speakerID: 42,
-        preachDate: '2026-01-15',
+        dateOverride: '2026-01-15',
         eventType: 'Sunday Service',
         subtitle: 'Faith & Works',
         seriesID: 12,
@@ -1111,7 +1132,7 @@ describe('draft-upload-metadata', () => {
     ).toEqual({
       sermon_audio: {
         speakerName: 'Rev. Smith',
-        preachDate: '2026-01-15',
+        dateOverride: '2026-01-15',
         eventType: 'Sunday Service',
       },
     });

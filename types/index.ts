@@ -143,14 +143,35 @@ export interface BackupFileNameSettings {
   genre?: string;
 }
 
+/**
+ * Optional per-platform calendar date override (`YYYY-MM-DD`).
+ * When set, distribution uses this instead of the document-root {@link Draft.recordedDate}.
+ *
+ * Semantics match title/description overrides:
+ * - Omitted/`undefined` — use the shared document-root `recordedDate`.
+ * - `''` — explicit per-platform empty value (do not fall back to shared).
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+ */
+export interface PerPlatformDateOverride {
+  /**
+   * Platform-specific calendar date (`YYYY-MM-DD`).
+   * Maps to YouTube `recordingDate`, SermonAudio `preachDate`, Let's Church `publishedAt`
+   * (Now mode), and backup `datePrefixDate` at upload time.
+   */
+  dateOverride?: string | null;
+}
+
 /** SFTP backup fields inside the draft `document.platforms` JSON. */
-export interface SftpDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface SftpDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /** SMB/CIFS backup fields inside the draft `document.platforms` JSON. */
-export interface SmbDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface SmbDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /** Google Drive backup fields inside the draft `document.platforms` JSON. */
-export interface GoogleDriveDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface GoogleDriveDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /**
  * Optional per-platform overrides for shared draft copy (title, description, tags).
@@ -234,7 +255,7 @@ export type PlatformUploadVisibility = 'public' | 'unlisted' | 'private';
  *
  * Field names align with YouTube Data API v3 `videos.insert` `snippet` / `status` where applicable.
  */
-export interface YouTubeDraftFields extends PerPlatformOverrides {
+export interface YouTubeDraftFields extends PerPlatformOverrides, PerPlatformDateOverride {
   /** YouTube Data API `snippet.categoryId` (numeric string, e.g. "22" = People & Blogs). */
   categoryId?: string;
   /** Maps to `status.selfDeclaredMadeForKids` on upload. */
@@ -266,8 +287,9 @@ export interface YouTubeDraftFields extends PerPlatformOverrides {
    */
   playlistTitles?: string[];
   /**
-   * Recording date sent to `recordingDetails.recordingDate` (RFC 3339 full-date, e.g. "2025-06-08").
-   * Omitted from upload unless explicitly set.
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Upload metadata still exposes `recordingDate` resolved from the shared date system.
    */
   recordingDate?: string;
   /**
@@ -386,6 +408,7 @@ export interface FacebookDraftFields
 export interface SermonAudioDraftFields
   extends
     PerPlatformCopyOverrides,
+    PerPlatformDateOverride,
     Pick<
       PerPlatformOverrides,
       'thumbnailR2KeyOverride' | 'thumbnailContentTypeOverride' | 'thumbnailPreviewUrlOverride'
@@ -394,7 +417,11 @@ export interface SermonAudioDraftFields
   speakerName?: string;
   /** SermonAudio speaker id when selected from SA speaker records. */
   speakerID?: number;
-  /** Preach date (`YYYY-MM-DD`). */
+  /**
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Upload metadata still exposes `preachDate` resolved from the shared date system.
+   */
   preachDate?: string;
   /** Event type from `GET /v2/node/filter_options/sermon_event_types`. */
   eventType?: string;
@@ -494,6 +521,7 @@ export type LetsChurchLicense =
 export interface LetsChurchDraftFields
   extends
     Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride'>,
+    PerPlatformDateOverride,
     Pick<
       PerPlatformOverrides,
       | 'visibilityOverride'
@@ -508,9 +536,10 @@ export interface LetsChurchDraftFields
   /** When true, downloads are enabled on the upload. */
   downloadsEnabled?: boolean;
   /**
-   * Display / sermon date (`publishedAt` on LC create).
-   * Used in draft UI "Publish → Now" mode. Stored as `YYYY-MM-DD`; converted to ISO at upload.
-   * Cleared when switching to Schedule mode. Platform-only in this release.
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Used for Let's Church "Publish → Now" (`publishedAt` on create). Cleared in Schedule mode.
+   * Upload metadata still exposes `letsChurchPublishedAt` resolved from the shared date system.
    */
   publishedAt?: string;
   /**
@@ -560,6 +589,13 @@ export interface Draft {
   description: string;
   /** Shared tag list for every target platform; stored in `document`. */
   tags: string[];
+  /**
+   * Shared calendar / recording date (`YYYY-MM-DD`) for date-capable platforms.
+   * Overridable per platform via {@link PerPlatformDateOverride.dateOverride}.
+   * Maps to YouTube recording date, SermonAudio preach date, Let's Church published date
+   * (Now mode), and backup filename / year-folder date.
+   */
+  recordedDate?: string;
   /**
    * Organizational labels for finding and grouping drafts in VideoSphere.
    * Not sent to upload platforms; stored in `document`.

@@ -72,13 +72,32 @@ describe('validateDraftForUpload', () => {
     });
     expect(issues.map((issue) => issue.field)).toEqual([
       'sermon_audio.speakerName',
-      'sermon_audio.preachDate',
+      'recordedDate',
       'sermon_audio.eventType',
       'sermon_audio.languageCode',
     ]);
   });
 
   it('accepts SermonAudio upload when only speakerID is set', () => {
+    const issues = validateDraftForUpload({
+      title: 'Sermon',
+      description: '',
+      tags: [],
+      recordedDate: '2026-06-01',
+      visibility: 'public',
+      targets: ['sermon_audio'],
+      platforms: {
+        sermon_audio: {
+          speakerID: 42,
+          eventType: 'Sunday Service',
+          languageCode: 'en',
+        },
+      },
+    });
+    expect(issues.map((issue) => issue.field)).toEqual([]);
+  });
+
+  it('accepts legacy preachDate when recordedDate is unset', () => {
     const issues = validateDraftForUpload({
       title: 'Sermon',
       description: '',
@@ -102,13 +121,13 @@ describe('validateDraftForUpload', () => {
       title: '',
       description: 'Desc',
       tags: [],
+      recordedDate: '2026-06-01',
       visibility: 'public',
       targets: ['sermon_audio'],
       platforms: {
         sermon_audio: {
           titleOverride: 'SA-only title',
           speakerName: 'Rev. Smith',
-          preachDate: '2026-06-01',
           eventType: 'Sunday Service',
           languageCode: 'en',
         },

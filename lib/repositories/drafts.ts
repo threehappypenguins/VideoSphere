@@ -52,6 +52,7 @@ function mongoDocToDraft(doc: DraftDocument): Draft {
     title: parsed.title,
     description: parsed.description,
     tags: parsed.tags,
+    ...(parsed.recordedDate ? { recordedDate: parsed.recordedDate } : {}),
     labels: parsed.labels,
     visibility: parsed.visibility,
     platforms: parsed.platforms,
@@ -81,6 +82,7 @@ export async function markDraftUsedInUpload(
       description: draft.description,
       visibility: draft.visibility,
       tags: draft.tags,
+      ...(draft.recordedDate ? { recordedDate: draft.recordedDate } : {}),
       labels: draft.labels ?? [],
       platforms: draft.platforms,
       backupNaming: draft.backupNaming,
@@ -160,6 +162,8 @@ export interface CreateDraftInput {
   description: string;
   /** Shared tags for all targets; default []. */
   tags?: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`). */
+  recordedDate?: string;
   /** Organizational draft labels; default []. */
   labels?: string[];
   visibility?: PlatformUploadVisibility;
@@ -181,6 +185,7 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
     title: input.title,
     description: input.description,
     tags,
+    recordedDate: input.recordedDate,
     visibility,
     targets: input.targets,
     platforms,
@@ -193,6 +198,7 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
     description: resolved.description,
     visibility: resolved.visibility,
     tags: resolved.tags,
+    ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
     labels,
     platforms: resolved.platforms,
     backupNaming: backupNamingForStorage(input.backupNaming),
@@ -358,6 +364,8 @@ export interface UpdateDraftInput {
   title?: string;
   description?: string;
   tags?: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`); pass `null` or `''` to clear. */
+  recordedDate?: string | null;
   labels?: string[];
   visibility?: PlatformUploadVisibility;
   /** Partial platforms object from PATCH; merged without wiping omitted fields. */
@@ -384,6 +392,7 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     input.title !== undefined ||
     input.description !== undefined ||
     input.tags !== undefined ||
+    input.recordedDate !== undefined ||
     input.labels !== undefined ||
     input.visibility !== undefined ||
     input.platformsPatch !== undefined ||
@@ -428,10 +437,19 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
   }
 
   const targets = input.targets ?? current.targets;
+  const nextRecordedDate =
+    input.recordedDate === null
+      ? undefined
+      : input.recordedDate !== undefined
+        ? input.recordedDate.trim() === ''
+          ? undefined
+          : input.recordedDate.trim()
+        : current.recordedDate;
   const resolved = resolveSharedRootsForStorage({
     title: input.title !== undefined ? input.title : current.title,
     description: input.description ?? current.description,
     tags: input.tags ?? current.tags,
+    recordedDate: nextRecordedDate,
     visibility: input.visibility ?? current.visibility,
     targets,
     platforms: mergedPlatforms,
@@ -455,6 +473,7 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     title: resolved.title,
     description: resolved.description,
     tags: resolved.tags,
+    ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
     labels: input.labels ?? current.labels,
     visibility: resolved.visibility,
     platforms: resolved.platforms,

@@ -3,9 +3,12 @@
  * overrides when overrides are active (dormant-template model).
  */
 
+import {
+  resolveDraftDateForStorage,
+  type ResolveDraftDateInput,
+} from '@/lib/draft-date';
 import { DRAFT_THUMBNAIL_PLATFORM_ORDER } from '@/lib/draft-thumbnail';
 import {
-  DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER,
   resolveDraftTitleForStorage,
   type ResolveDraftTitleInput,
 } from '@/lib/draft-title';
@@ -58,6 +61,7 @@ export const SERMON_AUDIO_SHORT_TITLE_THRESHOLD = 30;
  * @property title - Submitted or current shared title.
  * @property description - Submitted or current shared description.
  * @property tags - Submitted or current shared tags.
+ * @property recordedDate - Submitted or current shared calendar date (`YYYY-MM-DD`).
  * @property visibility - Submitted or current shared visibility.
  * @property targets - Selected publish/backup targets.
  * @property platforms - Merged per-platform fields (after PATCH merge when updating).
@@ -68,6 +72,7 @@ export interface ResolveSharedRootsInput {
   title: string;
   description: string;
   tags: string[];
+  recordedDate?: string;
   visibility: PlatformUploadVisibility;
   targets: readonly ConnectedAccountPlatform[];
   platforms: DraftPlatforms;
@@ -80,6 +85,7 @@ export interface ResolveSharedRootsInput {
  * @property title - Root title after override rewrite.
  * @property description - Root description after override rewrite.
  * @property tags - Root tags after override rewrite.
+ * @property recordedDate - Root calendar date after override rewrite (`undefined` when empty).
  * @property visibility - Root visibility after override rewrite.
  * @property thumbnailR2Key - Root thumbnail key after override rewrite (`undefined` = none).
  * @property thumbnailContentType - Root thumbnail content type after override rewrite.
@@ -89,6 +95,7 @@ export interface ResolvedSharedRoots {
   title: string;
   description: string;
   tags: string[];
+  recordedDate?: string;
   visibility: PlatformUploadVisibility;
   thumbnailR2Key?: string;
   thumbnailContentType?: string;
@@ -122,6 +129,14 @@ export function resolveSharedRootsForStorage(input: ResolveSharedRootsInput): Re
     platforms: input.platforms,
   };
   const title = resolveDraftTitleForStorage(titleInput);
+
+  const dateInput: ResolveDraftDateInput = {
+    recordedDate: input.recordedDate,
+    targets: input.targets,
+    platforms: input.platforms,
+  };
+  const recordedDateResolved = resolveDraftDateForStorage(dateInput);
+  const recordedDate = recordedDateResolved === '' ? undefined : recordedDateResolved;
 
   let description = input.description;
   for (const platform of DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER) {
@@ -171,6 +186,7 @@ export function resolveSharedRootsForStorage(input: ResolveSharedRootsInput): Re
     title,
     description,
     tags,
+    ...(recordedDate !== undefined ? { recordedDate } : {}),
     visibility,
     thumbnailR2Key,
     thumbnailContentType,

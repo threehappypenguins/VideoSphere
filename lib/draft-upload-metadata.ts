@@ -10,6 +10,7 @@
 import { normalizeDraftLabelList } from '@/lib/draft-labels';
 import type { PlatformUploadMetadata } from '@/lib/platforms/types';
 import { normalizeBackupFileNameSettings } from '@/lib/backup-filename';
+import { resolveDraftDateForPlatform } from '@/lib/draft-date';
 import { formatSermonAudioKeywordsFromTags } from '@/lib/platforms/sermon-audio-tags';
 import { normalizeSermonAudioCrossPublishSettings } from '@/lib/platforms/sermon-audio-cross-publish';
 import { normalizeVimeoContentRatingCodes } from '@/lib/platforms/vimeo-content-rating';
@@ -25,6 +26,7 @@ import {
   type YouTubeDraftFields,
   type VimeoDraftFields,
   type PerPlatformCopyOverrides,
+  type PerPlatformDateOverride,
   type PerPlatformOverrides,
   type SermonAudioDraftFields,
   type SftpDraftFields,
@@ -50,6 +52,17 @@ export {
   resolveDraftTitleForStorage,
   type ResolveDraftTitleInput,
 } from '@/lib/draft-title';
+
+export {
+  DRAFT_DATE_OVERRIDE_PLATFORM_ORDER,
+  draftHasDateOverrides,
+  isDraftDateOverridePlatform,
+  parseRecordedDateFromRequestBody,
+  resolveDraftDateForPlatform,
+  resolveDraftDateForStorage,
+  type DraftDateOverridePlatform,
+  type ResolveDraftDateInput,
+} from '@/lib/draft-date';
 
 export {
   clearStaleSermonAudioDisplayTitle,
@@ -186,6 +199,64 @@ function mergeStringCopyOverridePatch(value: unknown): string | undefined {
   return trimmed === '' ? '' : trimmed;
 }
 
+/**
+ * Normalizes `dateOverride`, migrating a legacy calendar-date field when present.
+ * @param o - Raw platform fields object.
+ * @param legacyKey - Former platform-only date key (`recordingDate` / `preachDate` / `publishedAt`).
+ * @returns Object with `dateOverride` when set, otherwise empty.
+ */
+function normalizeDateOverrideFields(
+  o: Record<string, unknown>,
+  legacyKey?: 'recordingDate' | 'preachDate' | 'publishedAt'
+): Pick<PerPlatformDateOverride, 'dateOverride'> {
+  if ('dateOverride' in o) {
+    const dateOverride = normalizePresentCopyOverrideString(o.dateOverride);
+    return dateOverride !== undefined ? { dateOverride } : {};
+  }
+  if (legacyKey !== undefined && legacyKey in o) {
+    const legacy = normalizePresentCopyOverrideString(o[legacyKey]);
+    return legacy !== undefined ? { dateOverride: legacy } : {};
+  }
+  return {};
+}
+
+/**
+ * Converts a `YYYY-MM-DD` (or already-ISO) value to Let's Church `publishedAt` ISO.
+ * @param raw - Calendar date or ISO string.
+ * @returns ISO timestamp string.
+ */
+function letsChurchPublishedAtFromCalendarDate(raw: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const localMidnight = new Date(`${raw}T00:00:00`);
+    return Number.isNaN(localMidnight.getTime()) ? raw : localMidnight.toISOString();
+  }
+  return raw;
+}
+
+/**
+ * Builds backup naming for a destination, overlaying the resolved shared/per-platform date.
+ * @param draft - Draft with shared `backupNaming` and `recordedDate`.
+ * @param platform - Backup destination platform.
+ * @returns Backup naming with `datePrefixDate` from the resolved date when available.
+ */
+function resolveBackupNamingForPlatform(
+  draft: Draft,
+  platform: 'google_drive' | 'sftp' | 'smb'
+): BackupFileNameSettings | undefined {
+  const base = draft.backupNaming;
+  const resolvedDate = resolveDraftDateForPlatform(
+    { recordedDate: draft.recordedDate, targets: draft.targets, platforms: draft.platforms },
+    platform
+  );
+  if (resolvedDate === undefined) {
+    return base;
+  }
+  return normalizeBackupFileNameSettings({
+    ...base,
+    datePrefixDate: resolvedDate,
+  });
+}
+
 function stringList(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
@@ -298,7 +369,6 @@ function normalizeYoutubeFields(y: Record<string, unknown>): YouTubeDraftFields 
   const notifySubscribers =
     typeof y.notifySubscribers === 'boolean' ? y.notifySubscribers : undefined;
   const publishAt = trimStr(y.publishAt);
-  const recordingDate = trimStr(y.recordingDate);
   let playlistIds: string[] | undefined;
   if (Array.isArray(y.playlistIds)) {
     playlistIds = y.playlistIds
@@ -316,6 +386,7 @@ function normalizeYoutubeFields(y: Record<string, unknown>): YouTubeDraftFields 
 
   return {
     ...normalizePerPlatformOverrideFields(y),
+    ...normalizeDateOverrideFields(y, 'recordingDate'),
     ...(categoryId !== undefined ? { categoryId } : {}),
     ...(madeForKids !== undefined ? { madeForKids } : {}),
     ...(defaultLanguage !== undefined ? { defaultLanguage } : {}),
@@ -324,7 +395,6 @@ function normalizeYoutubeFields(y: Record<string, unknown>): YouTubeDraftFields 
     ...(license !== undefined ? { license } : {}),
     ...(notifySubscribers !== undefined ? { notifySubscribers } : {}),
     ...(publishAt !== undefined ? { publishAt } : {}),
-    ...(recordingDate !== undefined ? { recordingDate } : {}),
     ...(playlistIds !== undefined ? { playlistIds } : {}),
     ...(playlistTitles !== undefined ? { playlistTitles } : {}),
     ...(y.isShort === true ? { isShort: true } : {}),
@@ -409,7 +479,6 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
     typeof lc.commentsEnabled === 'boolean' ? lc.commentsEnabled : undefined;
   const downloadsEnabled =
     typeof lc.downloadsEnabled === 'boolean' ? lc.downloadsEnabled : undefined;
-  const publishedAt = trimStr(lc.publishedAt);
   const scheduledPublishAt = trimStr(lc.scheduledPublishAt);
   const seriesId = trimStr(lc.seriesId);
   const seriesTitle = trimStr(lc.seriesTitle);
@@ -418,15 +487,18 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
   const visibilityOverride = isPlatformUploadVisibility(lc.visibilityOverride)
     ? lc.visibilityOverride
     : undefined;
+  // Schedule mode owns publish timing; do not migrate publishedAt into dateOverride then.
+  const dateOverrideFields =
+    scheduledPublishAt !== undefined ? {} : normalizeDateOverrideFields(lc, 'publishedAt');
 
   return {
     ...normalizePerPlatformTitleDescriptionOverrides(lc),
     ...normalizeThumbnailOverrideFields(lc),
+    ...dateOverrideFields,
     ...(visibilityOverride !== undefined ? { visibilityOverride } : {}),
     ...(license !== undefined ? { license } : {}),
     ...(commentsEnabled !== undefined ? { commentsEnabled } : {}),
     ...(downloadsEnabled !== undefined ? { downloadsEnabled } : {}),
-    ...(publishedAt !== undefined ? { publishedAt } : {}),
     ...(scheduledPublishAt !== undefined ? { scheduledPublishAt } : {}),
     ...(seriesId !== undefined ? { seriesId } : {}),
     ...(seriesTitle !== undefined ? { seriesTitle } : {}),
@@ -448,7 +520,6 @@ function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDra
     typeof sa.speakerID === 'number' && Number.isInteger(sa.speakerID) && sa.speakerID > 0
       ? sa.speakerID
       : undefined;
-  const preachDate = trimStr(sa.preachDate);
   const eventType = trimStr(sa.eventType);
   const subtitle = trimStr(sa.subtitle);
   const seriesID =
@@ -474,9 +545,9 @@ function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDra
   return {
     ...normalizePerPlatformCopyOverrides(sa),
     ...normalizeThumbnailOverrideFields(sa),
+    ...normalizeDateOverrideFields(sa, 'preachDate'),
     ...(speakerName !== undefined ? { speakerName } : {}),
     ...(speakerID !== undefined ? { speakerID } : {}),
-    ...(preachDate !== undefined ? { preachDate } : {}),
     ...(eventType !== undefined ? { eventType } : {}),
     ...(subtitle !== undefined ? { subtitle } : {}),
     ...(seriesID !== undefined ? { seriesID } : {}),
@@ -489,26 +560,29 @@ function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDra
   };
 }
 
-/** Normalizes backup destination title override fields. */
-function normalizeBackupTitleOverrideFields(
+/** Normalizes backup destination title and date override fields. */
+function normalizeBackupOverrideFields(
   value: Record<string, unknown>
-): Pick<PerPlatformCopyOverrides, 'titleOverride'> {
-  return normalizePerPlatformTitleDescriptionOverrides(value);
+): Pick<PerPlatformCopyOverrides, 'titleOverride'> & Pick<PerPlatformDateOverride, 'dateOverride'> {
+  return {
+    ...normalizePerPlatformTitleDescriptionOverrides(value),
+    ...normalizeDateOverrideFields(value),
+  };
 }
 
 /** Backup destinations; preserve `{}` when sent by clients with no overrides. */
 function normalizeGoogleDriveFields(value: Record<string, unknown>): GoogleDriveDraftFields {
-  return normalizeBackupTitleOverrideFields(value);
+  return normalizeBackupOverrideFields(value);
 }
 
 /** Backup destinations; preserve `{}` when sent by clients with no overrides. */
 function normalizeSftpFields(value: Record<string, unknown>): SftpDraftFields {
-  return normalizeBackupTitleOverrideFields(value);
+  return normalizeBackupOverrideFields(value);
 }
 
 /** Backup destinations; preserve `{}` when sent by clients with no overrides. */
 function normalizeSmbFields(value: Record<string, unknown>): SmbDraftFields {
-  return normalizeBackupTitleOverrideFields(value);
+  return normalizeBackupOverrideFields(value);
 }
 
 /**
@@ -570,6 +644,8 @@ export interface DraftDocumentStored {
   description: string;
   visibility: PlatformUploadVisibility;
   tags: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`). */
+  recordedDate?: string;
   /** Organizational draft labels (VideoSphere-only; not sent to platforms). */
   labels: string[];
   platforms: DraftPlatforms;
@@ -590,12 +666,17 @@ export interface DraftDocumentStored {
  * @returns The computed result.
  */
 export function stringifyDraftDocumentForStorage(d: DraftDocumentStored): string {
+  const recordedDate =
+    typeof d.recordedDate === 'string' && d.recordedDate.trim() !== ''
+      ? d.recordedDate.trim()
+      : undefined;
   return JSON.stringify({
     targets: d.targets,
     title: d.title,
     description: d.description,
     visibility: d.visibility,
     tags: d.tags,
+    ...(recordedDate !== undefined ? { recordedDate } : {}),
     ...(d.labels.length > 0 ? { labels: d.labels } : {}),
     platforms: d.platforms,
     ...(d.backupNaming !== undefined ? { backupNaming: d.backupNaming } : {}),
@@ -626,6 +707,42 @@ function emptyDraftDocument(): DraftDocumentStored {
   };
 }
 
+/**
+ * Seeds root `recordedDate` from legacy platform-only date fields when missing.
+ * Does not use `backupNaming.datePrefixDate` — that field is often filled with
+ * today's date by normalization and would incorrectly stamp every draft.
+ * @param recordedDate - Explicit root date from document JSON.
+ * @param platforms - Normalized platforms (legacy dates already migrated to `dateOverride`).
+ * @param rawBackupDatePrefix - Explicit `datePrefixDate` from stored JSON before normalize defaults.
+ * @returns Root recorded date when any source provides one.
+ */
+function seedRecordedDateFromLegacy(
+  recordedDate: string | undefined,
+  platforms: DraftPlatforms,
+  rawBackupDatePrefix: string | undefined
+): string | undefined {
+  if (recordedDate !== undefined && recordedDate.trim() !== '') {
+    return recordedDate.trim();
+  }
+
+  for (const platform of [
+    'youtube',
+    'sermon_audio',
+    'lets_church',
+    'google_drive',
+    'sftp',
+    'smb',
+  ] as const) {
+    const override = platforms[platform]?.dateOverride;
+    if (typeof override === 'string' && override.trim() !== '') {
+      return override.trim();
+    }
+  }
+
+  const backupDate = rawBackupDatePrefix?.trim();
+  return backupDate !== undefined && backupDate !== '' ? backupDate : undefined;
+}
+
 /** Parse `drafts.document` (current schema; tolerates legacy per-platform `tags`). */
 export function draftDocumentFromRow(row: Record<string, unknown>): DraftDocumentStored {
   const raw = row.document;
@@ -645,15 +762,27 @@ export function draftDocumentFromRow(row: Record<string, unknown>): DraftDocumen
       typeof o.thumbnailContentType === 'string' && o.thumbnailContentType.trim() !== ''
         ? o.thumbnailContentType.trim()
         : undefined;
+    const platforms = normalizeDraftPlatforms(o.platforms);
+    const backupNaming = normalizeBackupFileNameSettings(o.backupNaming);
+    const rawBackupDatePrefix =
+      isPlainObject(o.backupNaming) && typeof o.backupNaming.datePrefixDate === 'string'
+        ? o.backupNaming.datePrefixDate
+        : undefined;
+    const recordedDate = seedRecordedDateFromLegacy(
+      typeof o.recordedDate === 'string' ? o.recordedDate : undefined,
+      platforms,
+      rawBackupDatePrefix
+    );
     return {
       targets: parseTargetsFromDocument(o.targets),
       title: typeof o.title === 'string' ? o.title : '',
       description: typeof o.description === 'string' ? o.description : '',
       visibility: visibilityFromRow(o.visibility),
       tags: tagsFromDocumentObject(o),
+      ...(recordedDate !== undefined ? { recordedDate } : {}),
       labels: normalizeDraftLabelList(o.labels),
-      platforms: normalizeDraftPlatforms(o.platforms),
-      backupNaming: normalizeBackupFileNameSettings(o.backupNaming),
+      platforms,
+      backupNaming,
       ...(thumbKey !== undefined ? { thumbnailR2Key: thumbKey } : {}),
       ...(thumbType !== undefined ? { thumbnailContentType: thumbType } : {}),
       usedInUploadAt: typeof o.usedInUploadAt === 'string' ? o.usedInUploadAt : undefined,
@@ -817,9 +946,12 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       const s = p.publishAt;
       yb.publishAt = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
-    if ('recordingDate' in p) {
-      const s = p.recordingDate;
-      yb.recordingDate = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    if ('dateOverride' in p) {
+      yb.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
+    } else if ('recordingDate' in p) {
+      // Legacy PATCH key → dateOverride
+      yb.dateOverride = mergeStringCopyOverridePatch(p.recordingDate);
+      yb.recordingDate = undefined;
     }
     if ('isShort' in p) {
       yb.isShort = p.isShort === true ? true : undefined;
@@ -930,9 +1062,12 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       const id = p.speakerID;
       sa.speakerID = typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : undefined;
     }
-    if ('preachDate' in p) {
-      const s = p.preachDate;
-      sa.preachDate = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    if ('dateOverride' in p) {
+      sa.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
+    } else if ('preachDate' in p) {
+      // Legacy PATCH key → dateOverride
+      sa.dateOverride = mergeStringCopyOverridePatch(p.preachDate);
+      sa.preachDate = undefined;
     }
     if ('eventType' in p) {
       const s = p.eventType;
@@ -1029,13 +1164,20 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       lc.downloadsEnabled =
         typeof p.downloadsEnabled === 'boolean' ? p.downloadsEnabled : undefined;
     }
-    if ('publishedAt' in p) {
-      const s = p.publishedAt;
-      lc.publishedAt = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+    if ('dateOverride' in p) {
+      lc.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
+    } else if ('publishedAt' in p) {
+      // Legacy PATCH key → dateOverride (Now mode)
+      lc.dateOverride = mergeStringCopyOverridePatch(p.publishedAt);
+      lc.publishedAt = undefined;
     }
     if ('scheduledPublishAt' in p) {
       const s = p.scheduledPublishAt;
       lc.scheduledPublishAt = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      if (lc.scheduledPublishAt !== undefined) {
+        lc.dateOverride = undefined;
+        lc.publishedAt = undefined;
+      }
     }
     if ('seriesId' in p) {
       const s = p.seriesId;
@@ -1072,6 +1214,9 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     if ('titleOverride' in p) {
       sftp.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
+    if ('dateOverride' in p) {
+      sftp.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
+    }
     next.sftp = sftp;
   }
 
@@ -1081,6 +1226,9 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     if ('titleOverride' in p) {
       smb.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
+    if ('dateOverride' in p) {
+      smb.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
+    }
     next.smb = smb;
   }
 
@@ -1089,6 +1237,9 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     const gd = { ...base.google_drive };
     if ('titleOverride' in p) {
       gd.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
+    }
+    if ('dateOverride' in p) {
+      gd.dateOverride = mergeStringCopyOverridePatch(p.dateOverride);
     }
     next.google_drive = gd;
   }
@@ -1193,6 +1344,12 @@ export function buildMetadataForPlatform(
   draft: Draft,
   platform: ConnectedAccountPlatform
 ): PlatformUploadMetadata {
+  const dateResolveInput = {
+    recordedDate: draft.recordedDate,
+    targets: draft.targets,
+    platforms: draft.platforms,
+  };
+
   if (platform === 'youtube') {
     const yt = draft.platforms.youtube;
     const { title, description, tags } = resolveDraftCopyForPlatform(draft, yt);
@@ -1202,6 +1359,7 @@ export function buildMetadataForPlatform(
       yt?.playlistTitles !== undefined && yt.playlistTitles.length > 0
         ? uniqueTrimmedPlaylistTitles(yt.playlistTitles)
         : undefined;
+    const recordingDate = resolveDraftDateForPlatform(dateResolveInput, 'youtube');
     return {
       title,
       description,
@@ -1217,7 +1375,7 @@ export function buildMetadataForPlatform(
       license: yt?.license,
       notifySubscribers: yt?.notifySubscribers,
       publishAt: yt?.publishAt,
-      recordingDate: yt?.recordingDate,
+      ...(recordingDate !== undefined ? { recordingDate } : {}),
       playlistIds: yt?.playlistIds,
       ...(playlistTitles !== undefined && playlistTitles.length > 0 ? { playlistTitles } : {}),
       isShort: yt?.isShort,
@@ -1248,6 +1406,7 @@ export function buildMetadataForPlatform(
     const keywords = formatSermonAudioKeywordsFromTags(tags);
     const visibility = draft.visibility;
     const { thumbnailR2Key, thumbnailContentType } = resolveThumbnailForPlatform(draft, sa);
+    const preachDate = resolveDraftDateForPlatform(dateResolveInput, 'sermon_audio');
 
     return {
       title,
@@ -1264,7 +1423,7 @@ export function buildMetadataForPlatform(
       ...(sa?.seriesID !== undefined ? { seriesID: sa.seriesID } : {}),
       ...(sa?.speakerName?.trim() ? { speakerName: sa.speakerName.trim() } : {}),
       ...(sa?.speakerID !== undefined ? { speakerID: sa.speakerID } : {}),
-      ...(sa?.preachDate?.trim() ? { preachDate: sa.preachDate.trim() } : {}),
+      ...(preachDate !== undefined ? { preachDate } : {}),
       ...(sa?.eventType?.trim() ? { eventType: sa.eventType.trim() } : {}),
       ...(sa?.bibleText?.trim() ? { bibleText: sa.bibleText.trim() } : {}),
       moreInfoText: description,
@@ -1297,6 +1456,11 @@ export function buildMetadataForPlatform(
     const { title, description, tags } = resolveDraftCopyForPlatform(draft, lc);
     const visibility = resolveVisibilityForPlatform(draft, lc);
     const { thumbnailR2Key, thumbnailContentType } = resolveThumbnailForPlatform(draft, lc);
+    const scheduledPublishAt = lc?.scheduledPublishAt?.trim();
+    const publishedDate =
+      scheduledPublishAt !== undefined && scheduledPublishAt !== ''
+        ? undefined
+        : resolveDraftDateForPlatform(dateResolveInput, 'lets_church');
     return {
       title,
       description,
@@ -1311,23 +1475,11 @@ export function buildMetadataForPlatform(
       ...(typeof lc?.downloadsEnabled === 'boolean'
         ? { letsChurchDownloadsEnabled: lc.downloadsEnabled }
         : {}),
-      ...(lc?.publishedAt?.trim()
-        ? {
-            letsChurchPublishedAt: (() => {
-              const raw = lc.publishedAt.trim();
-              if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-                // Date-only UI value → start of that local calendar day as ISO for LC.
-                const localMidnight = new Date(`${raw}T00:00:00`);
-                return Number.isNaN(localMidnight.getTime())
-                  ? raw
-                  : localMidnight.toISOString();
-              }
-              return raw;
-            })(),
-          }
+      ...(publishedDate !== undefined
+        ? { letsChurchPublishedAt: letsChurchPublishedAtFromCalendarDate(publishedDate) }
         : {}),
-      ...(lc?.scheduledPublishAt?.trim()
-        ? { letsChurchScheduledPublishAt: lc.scheduledPublishAt.trim() }
+      ...(scheduledPublishAt
+        ? { letsChurchScheduledPublishAt: scheduledPublishAt }
         : {}),
       ...(lc?.seriesId?.trim() ? { letsChurchSeriesId: lc.seriesId.trim() } : {}),
       ...(lc?.speakerId?.trim() ? { letsChurchSpeakerId: lc.speakerId.trim() } : {}),
@@ -1346,7 +1498,7 @@ export function buildMetadataForPlatform(
       visibility,
       thumbnailR2Key,
       thumbnailContentType,
-      backupNaming: draft.backupNaming,
+      backupNaming: resolveBackupNamingForPlatform(draft, 'google_drive'),
     };
   }
 
@@ -1362,7 +1514,7 @@ export function buildMetadataForPlatform(
       visibility,
       thumbnailR2Key,
       thumbnailContentType,
-      backupNaming: draft.backupNaming,
+      backupNaming: resolveBackupNamingForPlatform(draft, 'sftp'),
     };
   }
 
@@ -1378,7 +1530,7 @@ export function buildMetadataForPlatform(
       visibility,
       thumbnailR2Key,
       thumbnailContentType,
-      backupNaming: draft.backupNaming,
+      backupNaming: resolveBackupNamingForPlatform(draft, 'smb'),
     };
   }
 

@@ -11,7 +11,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-/** Non-secret Let's Church settings used to prefill the connect/edit form. */
+/**
+ * Non-secret Let's Church settings used to prefill the connect/edit form.
+ * @property channelId - Let's Church channel id selected for uploads.
+ * @property label - Display label for this connection in VideoSphere.
+ */
 export interface LetsChurchExistingConnection {
   channelId: string;
   label: string;

@@ -519,7 +519,7 @@ describe('DraftMetadataModal privacy field', () => {
     expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
   });
 
-  it('toggles Let\'s Church publish between Now (date) and Schedule (datetime)', async () => {
+  it('toggles Let\'s Church publish between Now (shared date) and Schedule (datetime)', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -527,12 +527,12 @@ describe('DraftMetadataModal privacy field', () => {
         mode="edit"
         value={{
           ...draftValue,
+          recordedDate: '2026-12-06',
           targets: ['lets_church'],
           platforms: {
             lets_church: {
               speakerId: 'spk_1',
               speakerName: 'Speaker',
-              publishedAt: '2026-12-06',
             },
           },
         }}
@@ -546,22 +546,23 @@ describe('DraftMetadataModal privacy field', () => {
     );
 
     await screen.findByRole('dialog');
-    expect(screen.getByLabelText(/^Published Date$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Date(\s*\*)?$/i)).toHaveValue('2026-12-06');
     expect(screen.queryByLabelText(/^Goes live at/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Schedule$/i }));
     expect(onChange).toHaveBeenCalled();
     const scheduledPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
-    expect(scheduledPatch.platforms.lets_church?.publishedAt).toBeUndefined();
+    expect(scheduledPatch.platforms.lets_church?.dateOverride).toBeNull();
     expect(scheduledPatch.platforms.lets_church?.scheduledPublishAt).toBeTruthy();
 
     expect(await screen.findByLabelText(/^Goes live at/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Published Date$/i)).not.toBeInTheDocument();
+    // Schedule mode drops Let's Church from the shared date targets.
+    expect(screen.queryByLabelText(/^Date(\s*\*)?$/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Now$/i }));
     const nowPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
     expect(nowPatch.platforms.lets_church?.scheduledPublishAt).toBeUndefined();
-    expect(await screen.findByLabelText(/^Published Date$/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Date(\s*\*)?$/i)).toBeInTheDocument();
   });
 
   it('shows privacy for YouTube and shared metadata checkbox when YouTube and Vimeo are selected', async () => {
@@ -988,7 +989,10 @@ describe('DraftMetadataModal YouTube fields', () => {
 
       const tz = getLocalTimeZone();
       const defaultDate = getDefaultScheduleDate(tz, frozenNow);
-      expect(screen.getByLabelText('Date')).toHaveAttribute('data-date', defaultDate);
+      expect(document.getElementById('draft-youtube-schedule-date')).toHaveAttribute(
+        'data-date',
+        defaultDate
+      );
       expect(document.getElementById('draft-youtube-schedule-time')).toHaveAttribute(
         'data-time',
         getDefaultScheduleTime(tz, frozenNow)
@@ -1065,7 +1069,7 @@ describe('DraftMetadataModal YouTube fields', () => {
       });
 
       onChange.mockClear();
-      await userEvent.click(screen.getByLabelText('Date'));
+      await userEvent.click(document.getElementById('draft-youtube-schedule-date')!);
       await userEvent.click(await screen.findByRole('button', { name: /June 15.*2025/i }));
 
       const nextIso = zonedDateTimeToUtcIso('2025-06-15', timeStr, tz);
@@ -1252,7 +1256,7 @@ describe('DraftMetadataModal YouTube fields', () => {
     expect(screen.getByLabelText(/Allow embedding/i)).not.toBeChecked();
   });
 
-  it('leaves recording date empty when recordingDate is unset', async () => {
+  it('leaves shared date empty when recordedDate is unset for YouTube-only drafts', async () => {
     render(
       <DraftMetadataModal
         mode="edit"
@@ -1267,9 +1271,9 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await expandShowMore();
 
-    expect(screen.getByLabelText('Recording date')).toHaveValue('');
+    expect(screen.getByLabelText(/^Date(\s*\*)?$/i)).toHaveValue('');
+    expect(screen.queryByLabelText('Recording date')).not.toBeInTheDocument();
   });
 
   it('defaults the notify subscribers checkbox to checked', async () => {

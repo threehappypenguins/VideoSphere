@@ -254,6 +254,38 @@ describe('PATCH /api/drafts/[id]', () => {
       expect(body.message).toMatch(/at least one field/i);
     });
 
+    it('returns 400 when recordedDate is not YYYY-MM-DD', async () => {
+      const res = await PATCH(
+        makeRequest('PATCH', { recordedDate: 'not-a-date' }, { [SESSION_COOKIE]: 'tok' }),
+        makeParams()
+      );
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toMatch(/recordedDate.*YYYY-MM-DD/i);
+      expect(updateDraft).not.toHaveBeenCalled();
+    });
+
+    it('accepts null recordedDate as a clear and a valid YYYY-MM-DD update', async () => {
+      vi.mocked(updateDraft).mockResolvedValueOnce({ ...baseDraft, recordedDate: undefined });
+      const clearRes = await PATCH(
+        makeRequest('PATCH', { recordedDate: null }, { [SESSION_COOKIE]: 'tok' }),
+        makeParams()
+      );
+      expect(clearRes.status).toBe(200);
+      expect(updateDraft).toHaveBeenCalledWith(DRAFT_ID, { recordedDate: null });
+
+      vi.mocked(updateDraft).mockResolvedValueOnce({
+        ...baseDraft,
+        recordedDate: '2026-06-08',
+      });
+      const setRes = await PATCH(
+        makeRequest('PATCH', { recordedDate: '2026-06-08' }, { [SESSION_COOKIE]: 'tok' }),
+        makeParams()
+      );
+      expect(setRes.status).toBe(200);
+      expect(updateDraft).toHaveBeenCalledWith(DRAFT_ID, { recordedDate: '2026-06-08' });
+    });
+
     it('accepts an empty shared title and delegates resolution to updateDraft', async () => {
       vi.mocked(getAuthenticatedUserId).mockResolvedValueOnce('user-123');
       vi.mocked(getDraftById).mockResolvedValueOnce(baseDraft);

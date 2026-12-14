@@ -137,6 +137,37 @@ describe('POST /api/drafts', () => {
       expect(res.status).toBe(400);
     });
 
+    it('returns 400 when recordedDate is not YYYY-MM-DD', async () => {
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: '06/08/2026' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toMatch(/recordedDate.*YYYY-MM-DD/i);
+      expect(createDraft).not.toHaveBeenCalled();
+    });
+
+    it('persists a valid recordedDate on create', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce({
+        ...baseDraft,
+        recordedDate: '2026-06-08',
+      });
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: '2026-06-08' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ recordedDate: '2026-06-08' })
+      );
+    });
+
     it('allows creating a draft when the title field is omitted', async () => {
       vi.mocked(createDraft).mockResolvedValueOnce({ ...baseDraft, title: '' });
 
