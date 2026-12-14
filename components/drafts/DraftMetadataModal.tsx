@@ -31,6 +31,11 @@ import {
   isDraftDateOverridePlatform,
   type DraftDateOverridePlatform,
 } from '@/lib/draft-date';
+import {
+  DRAFT_SPEAKER_PLATFORM_ORDER,
+  platformUsesSharedSpeaker,
+  type DraftSpeakerPlatform,
+} from '@/lib/draft-speaker';
 import type { VimeoCategoryOption } from '@/lib/platforms/vimeo-categories';
 import { vimeoCategorySlugFromUri } from '@/lib/platforms/vimeo-categories';
 import type { VimeoLicenseOption } from '@/lib/platforms/vimeo-licenses';
@@ -206,6 +211,11 @@ export interface DraftEditorValues {
    * Overridable per platform via `platforms.*.dateOverride`.
    */
   recordedDate?: string;
+  /**
+   * Shared speaker display name for SermonAudio / Let's Church.
+   * Per-platform name overrides live on `platforms.*.speakerName`.
+   */
+  speakerName?: string;
   /** Organizational labels for grouping drafts in VideoSphere (not sent to platforms). */
   labels?: string[];
   visibility: Draft['visibility'];
@@ -441,7 +451,8 @@ function uploadFieldFocusId(field: DraftUploadFieldKey): string | null {
   if (field === 'visibility') return 'edit-visibility';
   if (field.startsWith('visibility:'))
     return `edit-visibility-${field.slice('visibility:'.length)}`;
-  if (field === 'sermon_audio.speakerName') return 'draft-sermon-audio-speaker';
+  if (field === 'speakerName') return 'edit-speaker';
+  if (field === 'sermon_audio.speakerName') return 'edit-speaker-sermon_audio';
   if (field === 'recordedDate' || field === 'sermon_audio.preachDate') {
     return 'edit-recorded-date';
   }
@@ -450,7 +461,7 @@ function uploadFieldFocusId(field: DraftUploadFieldKey): string | null {
   }
   if (field === 'sermon_audio.eventType') return 'draft-sermon-audio-event-type';
   if (field === 'sermon_audio.languageCode') return 'draft-sermon-audio-language';
-  if (field === 'lets_church.speakerId') return 'draft-lets-church-speaker';
+  if (field === 'lets_church.speakerId') return 'edit-speaker-lets_church';
   return null;
 }
 
@@ -757,6 +768,10 @@ export function DraftMetadataModal({
   });
   const youtubeMetadataRequestIdRef = useRef(0);
   const [uploadFieldErrors, setUploadFieldErrors] = useState<Set<DraftUploadFieldKey>>(new Set());
+  /** Shared-speaker flow: LC match/create failure message (cleared on success). */
+  const [sharedLetsChurchSpeakerError, setSharedLetsChurchSpeakerError] = useState<string | null>(
+    null
+  );
   const [sermonEventTypes, setSermonEventTypes] = useState<string[] | null>(null);
   const [sermonEventTypesLoadFailed, setSermonEventTypesLoadFailed] = useState(false);
   const [sermonLanguages, setSermonLanguages] = useState<SermonAudioLanguageOption[] | null>(null);
@@ -1761,6 +1776,11 @@ export function DraftMetadataModal({
     });
   }, [value, letsChurchPublishMode]);
 
+  const selectedSpeakerPlatforms = useMemo(() => {
+    if (!value) return [] as DraftSpeakerPlatform[];
+    return DRAFT_SPEAKER_PLATFORM_ORDER.filter((platform) => value.targets.includes(platform));
+  }, [value]);
+
   const usesSharedTitleGlobally = useMemo(() => {
     if (selectedTitleTargetPlatforms.length < 2) return true;
     return selectedTitleTargetPlatforms.every((platform) =>
@@ -1774,6 +1794,13 @@ export function DraftMetadataModal({
       platformUsesSharedDate(value?.platforms[platform])
     );
   }, [selectedDateTargetPlatforms, value?.platforms]);
+
+  const usesSharedSpeakerGlobally = useMemo(() => {
+    if (selectedSpeakerPlatforms.length < 2) return true;
+    return selectedSpeakerPlatforms.every((platform) =>
+      platformUsesSharedSpeaker(value?.platforms[platform])
+    );
+  }, [selectedSpeakerPlatforms, value?.platforms]);
 
   const usesSharedDescriptionGlobally = useMemo(() => {
     if (selectedOverridePlatforms.length < 2) return true;
@@ -1800,6 +1827,9 @@ export function DraftMetadataModal({
   const showDateSharedCheckbox = selectedDateTargetPlatforms.length >= 2;
   const showPerPlatformDate = showDateSharedCheckbox && !usesSharedDateGlobally;
   const dateFieldRequired = selectedDateTargetPlatforms.includes('sermon_audio');
+  const showSpeakerField = selectedSpeakerPlatforms.length > 0;
+  const showSpeakerSharedCheckbox = selectedSpeakerPlatforms.length >= 2;
+  const showPerPlatformSpeaker = showSpeakerSharedCheckbox && !usesSharedSpeakerGlobally;
   const showTitleSharedCheckbox = selectedTitleTargetPlatforms.length >= 2;
   const showPerPlatformTitle = showTitleSharedCheckbox && !usesSharedTitleGlobally;
   const showPerPlatformDescription =
@@ -2123,6 +2153,192 @@ export function DraftMetadataModal({
     onChange({
       ...value,
       recordedDate: trimmed === '' ? undefined : trimmed,
+      platforms: nextPlatforms,
+    });
+  };
+
+  const setUseSharedSpeaker = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextSpeakerName = value.speakerName ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_SPEAKER_PLATFORM_ORDER) {
+        if (!selectedSpeakerPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.speakerName;
+        if (override !== undefined && override !== null) {
+          nextSpeakerName = override;
+          break;
+        }
+      }
+    }
+    for (const platform of selectedSpeakerPlatforms) {
+      const current = nextPlatforms[platform] ?? {};
+      nextPlatforms = {
+        ...nextPlatforms,
+        [platform]: useShared
+          ? { ...current, speakerName: null }
+          : { ...current, speakerName: value.speakerName ?? '' },
+      };
+    }
+
+    const trimmed = nextSpeakerName.trim();
+    setSharedLetsChurchSpeakerError(null);
+
+    if (!(useShared && trimmed && value.targets.includes('lets_church'))) {
+      onChange({
+        ...value,
+        speakerName: trimmed === '' ? undefined : trimmed,
+        platforms: nextPlatforms,
+      });
+      return;
+    }
+
+    void (async () => {
+      const resolved = await resolveLetsChurchSpeakerByName(trimmed);
+      if (!resolved) {
+        setSharedLetsChurchSpeakerError(
+          "Couldn't create or match a Let's Church speaker for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church speaker");
+      } else {
+        clearUploadFieldError('speakerName');
+        clearUploadFieldError('lets_church.speakerId');
+      }
+      onChange({
+        ...value,
+        speakerName: trimmed,
+        platforms: {
+          ...nextPlatforms,
+          lets_church: {
+            ...nextPlatforms.lets_church,
+            speakerName: null,
+            speakerId: resolved?.id,
+          },
+        },
+      });
+    })();
+  };
+
+  /**
+   * Finds a Let's Church channel speaker by exact display name.
+   * @param name - Speaker display name from the shared / SermonAudio picker.
+   * @returns Matching LC speaker option, or `null` when none / request fails.
+   */
+  const findLetsChurchSpeakerByName = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/speakers', { cache: 'no-store' });
+      if (!response.ok) return null;
+      const payload = (await response.json()) as ApiResponse<
+        Array<{ id: string; name: string }>
+      >;
+      const speakers = Array.isArray(payload.data) ? payload.data : [];
+      const needle = trimmed.toLowerCase();
+      return (
+        speakers.find((speaker) => speaker.name.trim().toLowerCase() === needle) ?? null
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Creates a Let's Church channel speaker.
+   * @param name - Display name to create.
+   * @returns Created speaker, or `null` when the request fails.
+   */
+  const createLetsChurchSpeaker = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/speakers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as ApiResponse<{
+        id: string;
+        name: string;
+      }> & { message?: string };
+      if (!response.ok || !payload.data?.id) {
+        return null;
+      }
+      return { id: payload.data.id, name: payload.data.name || trimmed };
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Resolves a Let's Church speaker by name, creating one when missing.
+   * @param name - Shared speaker display name.
+   * @returns Existing or newly created speaker, or `null` on failure.
+   */
+  const resolveLetsChurchSpeakerByName = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const matched = await findLetsChurchSpeakerByName(name);
+    if (matched) return matched;
+    return createLetsChurchSpeaker(name);
+  };
+
+  const applySharedSpeakerFromSermonAudio = async (next: {
+    speakerName: string;
+    speakerID?: number;
+  }) => {
+    if (!value) return;
+    clearUploadFieldError('speakerName');
+    clearUploadFieldError('sermon_audio.speakerName');
+    clearUploadFieldError('lets_church.speakerId');
+    setSharedLetsChurchSpeakerError(null);
+
+    const trimmedName = next.speakerName.trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      sermon_audio: {
+        ...value.platforms.sermon_audio,
+        speakerName: null,
+        // `null` clears a prior catalog id on save (JSON omits `undefined`).
+        speakerID: next.speakerID ?? null,
+      },
+    };
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSpeakerByName(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSpeakerError(
+          "Couldn't create or match a Let's Church speaker for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church speaker");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          speakerName: null,
+          speakerId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          speakerName: null,
+          speakerId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      speakerName: trimmedName === '' ? undefined : trimmedName,
       platforms: nextPlatforms,
     });
   };
@@ -3001,6 +3217,7 @@ export function DraftMetadataModal({
       description: value.description,
       tags: value.tags,
       recordedDate: value.recordedDate,
+      speakerName: value.speakerName,
       visibility: value.visibility,
       targets: value.targets,
       platforms: value.platforms,
@@ -4471,24 +4688,6 @@ export function DraftMetadataModal({
   const sermonAudioPlatformFieldsSection = (
     <>
       <div>
-        <label htmlFor="draft-sermon-audio-speaker" className="text-sm font-medium text-foreground">
-          Speaker
-          <RequiredFieldMarker />
-        </label>
-        <SermonAudioSpeakerCombobox
-          id="draft-sermon-audio-speaker"
-          speakerName={sermonAudioFields?.speakerName ?? ''}
-          speakerID={sermonAudioFields?.speakerID}
-          required
-          onSpeakerChange={(next) => {
-            clearUploadFieldError('sermon_audio.speakerName');
-            updateSermonAudioFields(next);
-          }}
-          invalid={uploadFieldErrors.has('sermon_audio.speakerName')}
-          className={fieldBorderClass('sermon_audio.speakerName')}
-        />
-      </div>
-      <div>
         <label
           htmlFor="draft-sermon-audio-event-type"
           className="text-sm font-medium text-foreground"
@@ -4751,27 +4950,6 @@ export function DraftMetadataModal({
 
   const letsChurchPlatformFieldsSection = (
     <>
-      <div>
-        <label htmlFor="draft-lets-church-speaker" className="text-sm font-medium text-foreground">
-          Speaker
-          <RequiredFieldMarker />
-        </label>
-        <LetsChurchSpeakerCombobox
-          id="draft-lets-church-speaker"
-          speakerName={letsChurchFields?.speakerName ?? ''}
-          speakerId={letsChurchFields?.speakerId}
-          required
-          onSpeakerChange={(next) => {
-            clearUploadFieldError('lets_church.speakerId');
-            updateLetsChurchFields({
-              speakerId: next.speakerId,
-              speakerName: next.speakerName,
-            });
-          }}
-          invalid={uploadFieldErrors.has('lets_church.speakerId')}
-          className={fieldBorderClass('lets_church.speakerId')}
-        />
-      </div>
       <div>
         <label htmlFor="draft-lets-church-series" className="text-sm font-medium text-foreground">
           Series
@@ -6064,6 +6242,165 @@ export function DraftMetadataModal({
                               : '. Each tag must be at least 2 characters for YouTube'
                           }.`}
                   </p>
+                </div>
+              ) : null}
+              {showSpeakerField ? (
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label htmlFor="edit-speaker" className="text-sm font-medium text-foreground">
+                      Speaker
+                      <RequiredFieldMarker />
+                    </label>
+                    {showSpeakerSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedSpeakerGlobally}
+                        onChange={setUseSharedSpeaker}
+                        hint="When checked, SermonAudio and Let's Church share one speaker (searched in SermonAudio; created on both when needed). Uncheck to pick each platform's speaker separately."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformSpeaker ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedSpeakerPlatforms.includes('sermon_audio') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-speaker-sermon_audio"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Speaker — </span>
+                            <PlatformOverrideLabel platform="sermon_audio" />
+                          </label>
+                          <SermonAudioSpeakerCombobox
+                            id="edit-speaker-sermon_audio"
+                            speakerName={sermonAudioFields?.speakerName ?? value.speakerName ?? ''}
+                            speakerID={sermonAudioFields?.speakerID}
+                            required
+                            onSpeakerChange={(next) => {
+                              clearUploadFieldError('sermon_audio.speakerName');
+                              clearUploadFieldError('speakerName');
+                              updateSermonAudioFields({
+                                speakerName: next.speakerName,
+                                // `null` clears a prior catalog id on save (JSON omits `undefined`).
+                                speakerID: next.speakerID ?? null,
+                              });
+                            }}
+                            invalid={uploadFieldErrors.has('sermon_audio.speakerName')}
+                            className={fieldBorderClass('sermon_audio.speakerName')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSpeakerPlatforms.includes('lets_church') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-speaker-lets_church"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Speaker — </span>
+                            <PlatformOverrideLabel platform="lets_church" />
+                          </label>
+                          <LetsChurchSpeakerCombobox
+                            id="edit-speaker-lets_church"
+                            speakerName={letsChurchFields?.speakerName ?? value.speakerName ?? ''}
+                            speakerId={letsChurchFields?.speakerId}
+                            required
+                            onSpeakerChange={(next) => {
+                              clearUploadFieldError('lets_church.speakerId');
+                              clearUploadFieldError('speakerName');
+                              updateLetsChurchFields({
+                                speakerId: next.speakerId,
+                                speakerName: next.speakerName,
+                              });
+                            }}
+                            invalid={uploadFieldErrors.has('lets_church.speakerId')}
+                            className={fieldBorderClass('lets_church.speakerId')}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : selectedSpeakerPlatforms.length === 1 &&
+                    selectedSpeakerPlatforms[0] === 'lets_church' ? (
+                    <div className="mt-1">
+                      <LetsChurchSpeakerCombobox
+                        id="edit-speaker"
+                        speakerName={letsChurchFields?.speakerName ?? value.speakerName ?? ''}
+                        speakerId={letsChurchFields?.speakerId}
+                        required
+                        onSpeakerChange={(next) => {
+                          clearUploadFieldError('speakerName');
+                          clearUploadFieldError('lets_church.speakerId');
+                          onChange({
+                            ...value,
+                            speakerName: next.speakerName.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              lets_church: {
+                                ...value.platforms.lets_church,
+                                speakerId: next.speakerId,
+                                speakerName: null,
+                              },
+                            },
+                          });
+                        }}
+                        invalid={
+                          uploadFieldErrors.has('speakerName') ||
+                          uploadFieldErrors.has('lets_church.speakerId')
+                        }
+                        className={fieldBorderClass(
+                          uploadFieldErrors.has('lets_church.speakerId')
+                            ? 'lets_church.speakerId'
+                            : 'speakerName'
+                        )}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-1">
+                      <SermonAudioSpeakerCombobox
+                        id="edit-speaker"
+                        speakerName={value.speakerName ?? ''}
+                        speakerID={sermonAudioFields?.speakerID}
+                        required
+                        hint={
+                          showSpeakerSharedCheckbox
+                            ? "Search or create a speaker. New names are created on SermonAudio when the sermon uploads, and on Let's Church right away."
+                            : undefined
+                        }
+                        onSpeakerChange={(next) => {
+                          if (showSpeakerSharedCheckbox) {
+                            void applySharedSpeakerFromSermonAudio(next);
+                            return;
+                          }
+                          clearUploadFieldError('speakerName');
+                          clearUploadFieldError('sermon_audio.speakerName');
+                          setSharedLetsChurchSpeakerError(null);
+                          onChange({
+                            ...value,
+                            speakerName: next.speakerName.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              sermon_audio: {
+                                ...value.platforms.sermon_audio,
+                                speakerName: null,
+                                // `null` clears a prior catalog id on save (JSON omits `undefined`).
+                                speakerID: next.speakerID ?? null,
+                              },
+                            },
+                          });
+                        }}
+                        invalid={
+                          uploadFieldErrors.has('speakerName') ||
+                          uploadFieldErrors.has('sermon_audio.speakerName') ||
+                          uploadFieldErrors.has('lets_church.speakerId') ||
+                          Boolean(sharedLetsChurchSpeakerError)
+                        }
+                        className={fieldBorderClass('speakerName')}
+                      />
+                      {sharedLetsChurchSpeakerError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSpeakerError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
               {mergePlatformFieldsIntoMetadataCard && showYouTubeFields

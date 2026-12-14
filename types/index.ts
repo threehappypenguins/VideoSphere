@@ -413,10 +413,22 @@ export interface SermonAudioDraftFields
       PerPlatformOverrides,
       'thumbnailR2KeyOverride' | 'thumbnailContentTypeOverride' | 'thumbnailPreviewUrlOverride'
     > {
-  /** SermonAudio speaker name. */
-  speakerName?: string;
-  /** SermonAudio speaker id when selected from SA speaker records. */
-  speakerID?: number;
+  /**
+   * Per-platform speaker display name override.
+   * - Omitted/`undefined` — use shared document-root {@link Draft.speakerName}.
+   * - Non-empty string — platform-specific name (SA upload identity when no `speakerID`).
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  speakerName?: string | null;
+  /**
+   * SermonAudio speaker id when selected from SA speaker records.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Positive integer — use this id on upload (preferred over {@link speakerName}).
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so upload can
+   *   create/resolve from the effective speaker name.
+   */
+  speakerID?: number | null;
   /**
    * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
    * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
@@ -554,8 +566,14 @@ export interface LetsChurchDraftFields
   seriesTitle?: string;
   /** Channel speaker id for primary-speaker attribution after transcriptReady. */
   speakerId?: string;
-  /** Speaker display name for draft UI. */
-  speakerName?: string;
+  /**
+   * Per-platform speaker display name override (UI only for Let's Church).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.speakerName}.
+   * - Non-empty string — platform-specific display name.
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  speakerName?: string | null;
 }
 
 /**
@@ -596,6 +614,12 @@ export interface Draft {
    * (Now mode), and backup filename / year-folder date.
    */
   recordedDate?: string;
+  /**
+   * Shared speaker display name for SermonAudio and Let's Church.
+   * Per-platform name overrides live on `platforms.*.speakerName`; platform ids
+   * (`speakerID` / `speakerId`) stay local to each catalog.
+   */
+  speakerName?: string;
   /**
    * Organizational labels for finding and grouping drafts in VideoSphere.
    * Not sent to upload platforms; stored in `document`.

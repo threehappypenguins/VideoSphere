@@ -30,6 +30,10 @@ interface SermonAudioSpeakerComboboxProps {
   invalid?: boolean;
   /** When true, exposes `aria-required` on the combobox search input for assistive technology. */
   required?: boolean;
+  /**
+   * Optional helper under the picker. Defaults to SermonAudio-only create timing copy.
+   */
+  hint?: string;
   /** Additional classes for the trigger button. */
   className?: string;
 }
@@ -46,8 +50,18 @@ function handleListWheel(event: WheelEvent<HTMLDivElement>) {
 }
 
 /**
- * SermonAudio speaker picker with a dropdown trigger and in-panel search.
+ * SermonAudio speaker picker with search and a Create option for new names.
+ * Create stores the display name only; SermonAudio creates the speaker on upload
+ * (shared mode may also create a Let's Church speaker via the parent handler).
  * @param props - Picker configuration and callbacks.
+ * @param props.id - Trigger button id (label `htmlFor`).
+ * @param props.speakerName - Current speaker name shown on the trigger.
+ * @param props.speakerID - SermonAudio speaker id when selected from SA lists.
+ * @param props.onSpeakerChange - Called when the speaker name or linked id changes.
+ * @param props.invalid - When true, applies invalid styling for upload validation.
+ * @param props.required - When true, exposes `aria-required` on the search input.
+ * @param props.hint - Optional helper under the picker; defaults to SA create-timing copy.
+ * @param props.className - Additional classes for the trigger button.
  * @returns Speaker picker UI.
  */
 export function SermonAudioSpeakerCombobox({
@@ -57,6 +71,7 @@ export function SermonAudioSpeakerCombobox({
   onSpeakerChange,
   invalid = false,
   required = false,
+  hint = 'Search or create a speaker. New names are created on SermonAudio when the sermon uploads.',
   className,
 }: SermonAudioSpeakerComboboxProps) {
   const listboxId = useId();
@@ -313,9 +328,9 @@ export function SermonAudioSpeakerCombobox({
               value={panelQuery}
               onChange={(event) => handlePanelQueryChange(event.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search speakers"
+              placeholder="Search or create…"
               autoComplete="off"
-              aria-label="Search speakers"
+              aria-label="Search or create speakers"
               role="combobox"
               aria-expanded={open}
               aria-controls={listboxId}
@@ -348,8 +363,8 @@ export function SermonAudioSpeakerCombobox({
               {!searchLoading && !isSearching && recentLoaded && visibleSpeakers.length === 0 ? (
                 <p className="px-3 py-3 text-sm text-muted-foreground">
                   {recentFailed
-                    ? 'Recent speakers unavailable. Search or enter a new name below.'
-                    : 'No recent speakers yet. Search or enter a new name below.'}
+                    ? 'Recent speakers unavailable. Search or create a speaker below.'
+                    : 'No recent speakers yet. Search or create a speaker below.'}
                 </p>
               ) : null}
               {!searchLoading &&
@@ -400,16 +415,14 @@ export function SermonAudioSpeakerCombobox({
                   onClick={() => selectCustomName(trimmedQuery)}
                   onMouseEnter={() => setHighlightedIndex(visibleSpeakers.length)}
                 >
-                  Use &ldquo;{trimmedQuery}&rdquo;
+                  Create &ldquo;{trimmedQuery}&rdquo;
                 </button>
               ) : null}
             </div>
           </div>
         </PopoverContent>
       </Popover>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Choose a recent speaker, search SermonAudio, or enter a new name.
-      </p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

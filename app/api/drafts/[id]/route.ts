@@ -189,6 +189,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     tags,
     labels,
     recordedDate,
+    speakerName,
     backupNaming,
   } = body as Record<string, unknown>;
 
@@ -202,12 +203,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     tags === undefined &&
     labels === undefined &&
     recordedDate === undefined &&
+    speakerName === undefined &&
     backupNaming === undefined
   ) {
     const errRes: ApiError = {
       error: 'Bad Request',
       message:
-        'At least one field (title, description, visibility, targets, tags, labels, recordedDate, platforms, backupNaming) must be provided',
+        'At least one field (title, description, visibility, targets, tags, labels, recordedDate, speakerName, platforms, backupNaming) must be provided',
       statusCode: 400,
     };
     return NextResponse.json(errRes, { status: 400 });
@@ -331,6 +333,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  if (
+    speakerName !== undefined &&
+    speakerName !== null &&
+    typeof speakerName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'speakerName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   if (title !== undefined || targets !== undefined || platforms !== undefined) {
     const mergedPlatforms =
       platformsPatchParse?.ok === true
@@ -369,6 +384,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
               typeof recordedDateParse.value === 'string' ? recordedDateParse.value : null,
           }
         : {}),
+      ...(speakerName === null
+        ? { speakerName: null }
+        : typeof speakerName === 'string'
+          ? { speakerName }
+          : {}),
       ...(parsedLabels?.ok === true ? { labels: parsedLabels.value } : {}),
       ...(platformsPatchParse?.ok === true ? { platformsPatch: platformsPatchParse.value } : {}),
       ...(backupNamingParse?.ok === true ? { backupNaming: backupNamingParse.value } : {}),

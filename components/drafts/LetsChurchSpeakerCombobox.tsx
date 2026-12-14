@@ -26,7 +26,8 @@ interface LetsChurchSpeakerComboboxProps {
 }
 
 /**
- * Let's Church speaker picker with list/create, modeled on SermonAudio's combobox.
+ * Let's Church speaker picker with search and a Create option for new channel speakers.
+ * Create calls the Let's Church API immediately and stores the returned speaker id.
  * @param props - Picker configuration and callbacks.
  * @returns Speaker picker UI.
  */
@@ -82,16 +83,22 @@ export function LetsChurchSpeakerCombobox({
     };
   }, [open, query]);
 
+  const trimmedQuery = query.trim();
+  const createName = trimmedQuery || speakerName.trim();
+  const showCreateOption =
+    !loading &&
+    createName !== '' &&
+    !speakers.some((speaker) => speaker.name.trim().toLowerCase() === createName.toLowerCase());
+
   const handleCreate = async () => {
-    const name = query.trim() || speakerName.trim();
-    if (!name) return;
+    if (!createName || !showCreateOption) return;
     setCreating(true);
     setError(null);
     try {
       const response = await fetch('/api/platforms/lets-church/speakers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name: createName }),
       });
       const payload = (await response.json().catch(() => ({}))) as ApiResponse<LetsChurchSpeakerOption> & {
         message?: string;
@@ -110,82 +117,92 @@ export function LetsChurchSpeakerCombobox({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          className={cn(
-            className,
-            // `!flex` + absolute chevron: fieldBorderClass includes `block`, which otherwise
-            // stacks the icon under the label (especially in multi-platform cards).
-            'relative !flex h-10 w-full items-center text-left',
-            !speakerName.trim() && 'text-muted-foreground',
-            invalid && 'border-destructive'
-          )}
-        >
-          <span className="min-w-0 flex-1 truncate pr-6 text-left">
-            {speakerName.trim() || 'Select a speaker'}
-          </span>
-          <ChevronDown
-            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50"
-            aria-hidden
+    <div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            id={id}
+            type="button"
+            className={cn(
+              className,
+              // `!flex` + absolute chevron: fieldBorderClass includes `block`, which otherwise
+              // stacks the icon under the label (especially in multi-platform cards).
+              'relative !flex h-10 w-full items-center text-left',
+              !speakerName.trim() && 'text-muted-foreground',
+              invalid && 'border-destructive'
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate pr-6 text-left">
+              {speakerName.trim() || 'Select speaker'}
+            </span>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50"
+              aria-hidden
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-2" align="start">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search or create…"
+            className="mb-2"
+            aria-label="Search or create speakers"
+            aria-controls={listboxId}
+            aria-required={required || undefined}
           />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-2" align="start">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search or create…"
-          className="mb-2"
-          aria-controls={listboxId}
-          aria-required={required || undefined}
-        />
-        {error ? (
-          <p className="mb-2 text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div id={listboxId} role="listbox" className="max-h-56 space-y-1 overflow-y-auto">
-          {loading ? (
-            <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading…
-            </div>
-          ) : speakers.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">No speakers found.</p>
-          ) : (
-            speakers.map((speaker) => (
+          {error ? (
+            <p className="mb-2 text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div id={listboxId} role="listbox" className="max-h-56 space-y-1 overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading…
+              </div>
+            ) : speakers.length === 0 && !showCreateOption ? (
+              <p className="px-2 py-3 text-sm text-muted-foreground">No speakers found.</p>
+            ) : (
+              speakers.map((speaker) => (
+                <button
+                  key={speaker.id}
+                  type="button"
+                  role="option"
+                  aria-selected={speaker.id === speakerId}
+                  className={cn(
+                    'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                    speaker.id === speakerId && 'bg-muted'
+                  )}
+                  onClick={() => {
+                    onSpeakerChange({ speakerId: speaker.id, speakerName: speaker.name });
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                >
+                  {speaker.name}
+                </button>
+              ))
+            )}
+            {showCreateOption ? (
               <button
-                key={speaker.id}
                 type="button"
                 role="option"
-                aria-selected={speaker.id === speakerId}
-                className={cn(
-                  'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                  speaker.id === speakerId && 'bg-muted'
-                )}
-                onClick={() => {
-                  onSpeakerChange({ speakerId: speaker.id, speakerName: speaker.name });
-                  setOpen(false);
-                  setQuery('');
-                }}
+                aria-selected={false}
+                disabled={creating}
+                onClick={() => void handleCreate()}
+                className="mt-1 flex w-full rounded-md border border-border px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-60"
               >
-                {speaker.name}
+                {creating ? 'Creating…' : `Create “${createName}”`}
               </button>
-            ))
-          )}
-        </div>
-        <button
-          type="button"
-          disabled={creating || !(query.trim() || speakerName.trim())}
-          onClick={() => void handleCreate()}
-          className="mt-2 w-full rounded-md border border-border px-2 py-1.5 text-sm hover:bg-muted disabled:opacity-60"
-        >
-          {creating ? 'Creating…' : `Create “${(query.trim() || speakerName.trim()) || 'speaker'}”`}
-        </button>
-      </PopoverContent>
-    </Popover>
+            ) : null}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Search or create a speaker. New speakers are created on Let&apos;s Church right away.
+      </p>
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import { normalizeDraftLabelList } from '@/lib/draft-labels';
 import type { PlatformUploadMetadata } from '@/lib/platforms/types';
 import { normalizeBackupFileNameSettings } from '@/lib/backup-filename';
 import { resolveDraftDateForPlatform } from '@/lib/draft-date';
+import { resolveDraftSpeakerNameForPlatform } from '@/lib/draft-speaker';
 import { formatSermonAudioKeywordsFromTags } from '@/lib/platforms/sermon-audio-tags';
 import { normalizeSermonAudioCrossPublishSettings } from '@/lib/platforms/sermon-audio-cross-publish';
 import { normalizeVimeoContentRatingCodes } from '@/lib/platforms/vimeo-content-rating';
@@ -63,6 +64,17 @@ export {
   type DraftDateOverridePlatform,
   type ResolveDraftDateInput,
 } from '@/lib/draft-date';
+
+export {
+  DRAFT_SPEAKER_PLATFORM_ORDER,
+  draftHasSpeakerOverrides,
+  isDraftSpeakerPlatform,
+  platformUsesSharedSpeaker,
+  resolveDraftSpeakerNameForPlatform,
+  resolveDraftSpeakerNameForStorage,
+  type DraftSpeakerPlatform,
+  type ResolveDraftSpeakerInput,
+} from '@/lib/draft-speaker';
 
 export {
   clearStaleSermonAudioDisplayTitle,
@@ -471,6 +483,19 @@ function normalizeFacebookFields(f: Record<string, unknown>): FacebookDraftField
   };
 }
 
+/**
+ * Normalizes a per-platform speaker name override when the key is present.
+ * @param o - Raw platform fields object.
+ * @returns Object with `speakerName` when set (including explicit `''`).
+ */
+function normalizeSpeakerNameOverrideFields(
+  o: Record<string, unknown>
+): { speakerName?: string } {
+  if (!('speakerName' in o)) return {};
+  const speakerName = normalizePresentCopyOverrideString(o.speakerName);
+  return speakerName !== undefined ? { speakerName } : {};
+}
+
 function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraftFields {
   const licenseRaw = trimStr(lc.license);
   const license: LetsChurchLicense | undefined =
@@ -483,7 +508,6 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
   const seriesId = trimStr(lc.seriesId);
   const seriesTitle = trimStr(lc.seriesTitle);
   const speakerId = trimStr(lc.speakerId);
-  const speakerName = trimStr(lc.speakerName);
   const visibilityOverride = isPlatformUploadVisibility(lc.visibilityOverride)
     ? lc.visibilityOverride
     : undefined;
@@ -495,6 +519,7 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
     ...normalizePerPlatformTitleDescriptionOverrides(lc),
     ...normalizeThumbnailOverrideFields(lc),
     ...dateOverrideFields,
+    ...normalizeSpeakerNameOverrideFields(lc),
     ...(visibilityOverride !== undefined ? { visibilityOverride } : {}),
     ...(license !== undefined ? { license } : {}),
     ...(commentsEnabled !== undefined ? { commentsEnabled } : {}),
@@ -503,7 +528,6 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
     ...(seriesId !== undefined ? { seriesId } : {}),
     ...(seriesTitle !== undefined ? { seriesTitle } : {}),
     ...(speakerId !== undefined ? { speakerId } : {}),
-    ...(speakerName !== undefined ? { speakerName } : {}),
   };
 }
 
@@ -515,7 +539,6 @@ function resolveSermonAudioAutoPublishOnProcessed(
 }
 
 function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDraftFields {
-  const speakerName = trimStr(sa.speakerName);
   const speakerID =
     typeof sa.speakerID === 'number' && Number.isInteger(sa.speakerID) && sa.speakerID > 0
       ? sa.speakerID
@@ -546,7 +569,7 @@ function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDra
     ...normalizePerPlatformCopyOverrides(sa),
     ...normalizeThumbnailOverrideFields(sa),
     ...normalizeDateOverrideFields(sa, 'preachDate'),
-    ...(speakerName !== undefined ? { speakerName } : {}),
+    ...normalizeSpeakerNameOverrideFields(sa),
     ...(speakerID !== undefined ? { speakerID } : {}),
     ...(eventType !== undefined ? { eventType } : {}),
     ...(subtitle !== undefined ? { subtitle } : {}),
@@ -646,6 +669,8 @@ export interface DraftDocumentStored {
   tags: string[];
   /** Shared calendar / recording date (`YYYY-MM-DD`). */
   recordedDate?: string;
+  /** Shared speaker display name for SermonAudio / Let's Church. */
+  speakerName?: string;
   /** Organizational draft labels (VideoSphere-only; not sent to platforms). */
   labels: string[];
   platforms: DraftPlatforms;
@@ -670,6 +695,10 @@ export function stringifyDraftDocumentForStorage(d: DraftDocumentStored): string
     typeof d.recordedDate === 'string' && d.recordedDate.trim() !== ''
       ? d.recordedDate.trim()
       : undefined;
+  const speakerName =
+    typeof d.speakerName === 'string' && d.speakerName.trim() !== ''
+      ? d.speakerName.trim()
+      : undefined;
   return JSON.stringify({
     targets: d.targets,
     title: d.title,
@@ -677,6 +706,7 @@ export function stringifyDraftDocumentForStorage(d: DraftDocumentStored): string
     visibility: d.visibility,
     tags: d.tags,
     ...(recordedDate !== undefined ? { recordedDate } : {}),
+    ...(speakerName !== undefined ? { speakerName } : {}),
     ...(d.labels.length > 0 ? { labels: d.labels } : {}),
     platforms: d.platforms,
     ...(d.backupNaming !== undefined ? { backupNaming: d.backupNaming } : {}),
@@ -743,6 +773,28 @@ function seedRecordedDateFromLegacy(
   return backupDate !== undefined && backupDate !== '' ? backupDate : undefined;
 }
 
+/**
+ * Seeds root `speakerName` from platform speaker names when missing.
+ * @param speakerName - Explicit root speaker name from document JSON.
+ * @param platforms - Normalized platforms.
+ * @returns Root speaker name when any source provides one.
+ */
+function seedSpeakerNameFromLegacy(
+  speakerName: string | undefined,
+  platforms: DraftPlatforms
+): string | undefined {
+  if (speakerName !== undefined && speakerName.trim() !== '') {
+    return speakerName.trim();
+  }
+  for (const platform of ['sermon_audio', 'lets_church'] as const) {
+    const name = platforms[platform]?.speakerName;
+    if (typeof name === 'string' && name.trim() !== '') {
+      return name.trim();
+    }
+  }
+  return undefined;
+}
+
 /** Parse `drafts.document` (current schema; tolerates legacy per-platform `tags`). */
 export function draftDocumentFromRow(row: Record<string, unknown>): DraftDocumentStored {
   const raw = row.document;
@@ -773,6 +825,10 @@ export function draftDocumentFromRow(row: Record<string, unknown>): DraftDocumen
       platforms,
       rawBackupDatePrefix
     );
+    const speakerName = seedSpeakerNameFromLegacy(
+      typeof o.speakerName === 'string' ? o.speakerName : undefined,
+      platforms
+    );
     return {
       targets: parseTargetsFromDocument(o.targets),
       title: typeof o.title === 'string' ? o.title : '',
@@ -780,6 +836,7 @@ export function draftDocumentFromRow(row: Record<string, unknown>): DraftDocumen
       visibility: visibilityFromRow(o.visibility),
       tags: tagsFromDocumentObject(o),
       ...(recordedDate !== undefined ? { recordedDate } : {}),
+      ...(speakerName !== undefined ? { speakerName } : {}),
       labels: normalizeDraftLabelList(o.labels),
       platforms,
       backupNaming,
@@ -1055,8 +1112,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     const p = patch.sermon_audio;
     const sa = { ...base.sermon_audio };
     if ('speakerName' in p) {
-      const s = p.speakerName;
-      sa.speakerName = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      sa.speakerName = mergeStringCopyOverridePatch(p.speakerName);
     }
     if ('speakerID' in p) {
       const id = p.speakerID;
@@ -1192,8 +1248,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       lc.speakerId = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
     if ('speakerName' in p) {
-      const s = p.speakerName;
-      lc.speakerName = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      lc.speakerName = mergeStringCopyOverridePatch(p.speakerName);
     }
     if ('titleOverride' in p) {
       lc.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
@@ -1421,8 +1476,22 @@ export function buildMetadataForPlatform(
         : {}),
       ...(sa?.subtitle?.trim() ? { subtitle: sa.subtitle.trim() } : {}),
       ...(sa?.seriesID !== undefined ? { seriesID: sa.seriesID } : {}),
-      ...(sa?.speakerName?.trim() ? { speakerName: sa.speakerName.trim() } : {}),
-      ...(sa?.speakerID !== undefined ? { speakerID: sa.speakerID } : {}),
+      ...(() => {
+        const speakerName = resolveDraftSpeakerNameForPlatform(
+          {
+            speakerName: draft.speakerName,
+            targets: draft.targets,
+            platforms: draft.platforms,
+          },
+          'sermon_audio'
+        );
+        return speakerName !== undefined ? { speakerName } : {};
+      })(),
+      ...(typeof sa?.speakerID === 'number' &&
+      Number.isInteger(sa.speakerID) &&
+      sa.speakerID > 0
+        ? { speakerID: sa.speakerID }
+        : {}),
       ...(preachDate !== undefined ? { preachDate } : {}),
       ...(sa?.eventType?.trim() ? { eventType: sa.eventType.trim() } : {}),
       ...(sa?.bibleText?.trim() ? { bibleText: sa.bibleText.trim() } : {}),

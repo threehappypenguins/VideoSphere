@@ -124,6 +124,42 @@ describe('drafts repository (mongo)', () => {
     expect(draft.id).toBe('draft-1');
   });
 
+  it('treats speakerName null on create as unset (omitted from document)', async () => {
+    mockCreate.mockResolvedValueOnce({ toObject: () => baseDoc });
+
+    await createDraft({
+      userId: 'user-1',
+      targets: ['sermon_audio'],
+      title: 'My Video',
+      description: '',
+      speakerName: null,
+      platforms: { sermon_audio: { speakerName: null } },
+    });
+
+    const document = JSON.parse(
+      (mockCreate.mock.calls[0]?.[0] as { document: string }).document
+    ) as { speakerName?: string };
+    expect(document.speakerName).toBeUndefined();
+  });
+
+  it('treats recordedDate null on create as unset (omitted from document)', async () => {
+    mockCreate.mockResolvedValueOnce({ toObject: () => baseDoc });
+
+    await createDraft({
+      userId: 'user-1',
+      targets: ['sermon_audio'],
+      title: 'My Video',
+      description: '',
+      recordedDate: null,
+      platforms: { sermon_audio: { dateOverride: null } },
+    });
+
+    const document = JSON.parse(
+      (mockCreate.mock.calls[0]?.[0] as { document: string }).document
+    ) as { recordedDate?: string };
+    expect(document.recordedDate).toBeUndefined();
+  });
+
   it('gets one draft by id and returns null when missing', async () => {
     mockFindById.mockReturnValueOnce({ lean: vi.fn().mockResolvedValue(baseDoc) });
     const found = await getDraftById('draft-1');

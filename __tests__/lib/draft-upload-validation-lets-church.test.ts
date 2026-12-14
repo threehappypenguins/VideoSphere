@@ -16,7 +16,7 @@ describe('validateDraftForUpload lets_church', () => {
 
     expect(issues).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ field: 'lets_church.speakerId' }),
+        expect.objectContaining({ field: 'speakerName' }),
       ])
     );
   });
@@ -36,6 +36,7 @@ describe('validateDraftForUpload lets_church', () => {
       },
     });
 
-    expect(issues.filter((i) => i.field.startsWith('lets_church.'))).toEqual([]);
+    expect(issues.filter((i) => i.field === 'speakerName' || i.field.startsWith('lets_church.'))).toEqual([]);
   });
 });
+

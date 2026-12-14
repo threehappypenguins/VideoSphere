@@ -71,7 +71,7 @@ describe('validateDraftForUpload', () => {
       platforms: { sermon_audio: {} },
     });
     expect(issues.map((issue) => issue.field)).toEqual([
-      'sermon_audio.speakerName',
+      'speakerName',
       'recordedDate',
       'sermon_audio.eventType',
       'sermon_audio.languageCode',
@@ -95,6 +95,55 @@ describe('validateDraftForUpload', () => {
       },
     });
     expect(issues.map((issue) => issue.field)).toEqual([]);
+  });
+
+  it('accepts shared speakerName for SermonAudio when platform speakerName is cleared', () => {
+    const issues = validateDraftForUpload({
+      title: 'Sermon',
+      description: '',
+      tags: [],
+      recordedDate: '2026-06-01',
+      speakerName: 'Rev. Shared',
+      visibility: 'public',
+      targets: ['sermon_audio'],
+      platforms: {
+        sermon_audio: {
+          speakerName: null,
+          eventType: 'Sunday Service',
+          languageCode: 'en',
+        },
+      },
+    });
+    expect(issues.map((issue) => issue.field)).toEqual([]);
+  });
+
+  it('flags shared speaker field when Let\'s Church speakerId is missing in shared mode', () => {
+    const issues = validateDraftForUpload({
+      title: 'Sermon',
+      description: '',
+      tags: [],
+      recordedDate: '2026-06-01',
+      speakerName: 'Rev. Shared',
+      visibility: 'public',
+      targets: ['sermon_audio', 'lets_church'],
+      platforms: {
+        sermon_audio: {
+          speakerName: null,
+          speakerID: 42,
+          eventType: 'Sunday Service',
+          languageCode: 'en',
+        },
+        lets_church: {
+          speakerName: null,
+        },
+      },
+    });
+    expect(issues).toEqual([
+      expect.objectContaining({
+        field: 'speakerName',
+        message: expect.stringMatching(/Let's Church/i),
+      }),
+    ]);
   });
 
   it('accepts legacy preachDate when recordedDate is unset', () => {
@@ -122,12 +171,13 @@ describe('validateDraftForUpload', () => {
       description: 'Desc',
       tags: [],
       recordedDate: '2026-06-01',
+      speakerName: 'Rev. Smith',
       visibility: 'public',
       targets: ['sermon_audio'],
       platforms: {
         sermon_audio: {
           titleOverride: 'SA-only title',
-          speakerName: 'Rev. Smith',
+          speakerName: null,
           eventType: 'Sunday Service',
           languageCode: 'en',
         },

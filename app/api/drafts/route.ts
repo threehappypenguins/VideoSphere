@@ -117,6 +117,7 @@ export async function POST(req: NextRequest) {
     tags,
     labels,
     recordedDate,
+    speakerName,
     minimal,
     backupNaming,
   } = body as Record<string, unknown>;
@@ -205,6 +206,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(errRes, { status: 400 });
   }
 
+  if (
+    speakerName !== undefined &&
+    speakerName !== null &&
+    typeof speakerName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'speakerName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   const resolvedTitle = resolveDraftTitleForStorage({
     title: trimmedTitle,
     targets: targetsParse.value,
@@ -221,16 +235,23 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const recordedDateValue =
-      typeof recordedDateParse.value === 'string' ? recordedDateParse.value : undefined;
-
     const draft = await createDraft({
       userId,
       targets: targetsParse.value,
       title: trimmedTitle,
       description: (description as string | undefined) ?? '',
       tags: tagsParse.value,
-      ...(recordedDateValue !== undefined ? { recordedDate: recordedDateValue } : {}),
+      // Match PATCH: `null` is an explicit clear; omit leaves createDraft default (unset).
+      ...(recordedDateParse.value === null
+        ? { recordedDate: null }
+        : typeof recordedDateParse.value === 'string'
+          ? { recordedDate: recordedDateParse.value }
+          : {}),
+      ...(speakerName === null
+        ? { speakerName: null }
+        : typeof speakerName === 'string'
+          ? { speakerName }
+          : {}),
       labels: labelsParse.value,
       ...(isPlatformUploadVisibility(visibility) ? { visibility } : {}),
       platforms: platformsParse.value,

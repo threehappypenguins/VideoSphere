@@ -168,6 +168,67 @@ describe('POST /api/drafts', () => {
       );
     });
 
+    it('forwards recordedDate: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ recordedDate: null })
+      );
+    });
+
+    it('forwards speakerName: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['sermon_audio'], speakerName: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ speakerName: null })
+      );
+    });
+
+    it('forwards a non-empty speakerName to createDraft', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce({
+        ...baseDraft,
+        speakerName: 'Rev. Smith',
+      });
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['sermon_audio'], speakerName: '  Rev. Smith  ' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ speakerName: '  Rev. Smith  ' })
+      );
+    });
+
+    it('returns 400 when speakerName is not a string or null', async () => {
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], speakerName: 42 },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toMatch(/speakerName/i);
+      expect(createDraft).not.toHaveBeenCalled();
+    });
+
     it('allows creating a draft when the title field is omitted', async () => {
       vi.mocked(createDraft).mockResolvedValueOnce({ ...baseDraft, title: '' });
 

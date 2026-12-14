@@ -690,6 +690,28 @@ describe('draft-upload-metadata', () => {
     expect(buildMetadataForPlatform(draft, 'vimeo').description).toBe('');
   });
 
+  it('mergeDraftPlatformsPatch clears sermon_audio speakerID when patch sends null', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          sermon_audio: {
+            speakerID: 42,
+            speakerName: null,
+          },
+        },
+        {
+          sermon_audio: {
+            speakerID: null,
+          },
+        }
+      )
+    ).toEqual({
+      sermon_audio: {
+        speakerName: null,
+      },
+    });
+  });
+
   it('mergeDraftPlatformsPatch clears sermon_audio displayTitle when patch sends null or empty', () => {
     expect(
       mergeDraftPlatformsPatch(
@@ -1225,6 +1247,58 @@ describe('draft-upload-metadata', () => {
     expect(meta.speakerName).toBe('Rev. Smith');
     expect(meta.speakerID).toBe(77);
     expect(meta.preachDate).toBe('2026-06-01');
+  });
+
+  it('buildMetadataForPlatform sermon_audio uses root speakerName when platform speakerName is cleared', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['sermon_audio'],
+      title: 'Shared Title',
+      description: 'Shared Description',
+      tags: [],
+      speakerName: 'Rev. Shared',
+      visibility: 'public',
+      platforms: {
+        sermon_audio: {
+          speakerName: null,
+          speakerID: 77,
+          preachDate: '2026-06-01',
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const meta = buildMetadataForPlatform(draft, 'sermon_audio');
+    expect(meta.speakerName).toBe('Rev. Shared');
+    expect(meta.speakerID).toBe(77);
+  });
+
+  it('buildMetadataForPlatform sermon_audio omits null speakerID so speakerName can create on upload', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['sermon_audio'],
+      title: 'Shared Title',
+      description: 'Shared Description',
+      tags: [],
+      speakerName: 'Supercalifragilisticexpialidocious',
+      visibility: 'public',
+      platforms: {
+        sermon_audio: {
+          speakerName: null,
+          speakerID: null,
+          preachDate: '2026-06-01',
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const meta = buildMetadataForPlatform(draft, 'sermon_audio');
+    expect(meta.speakerName).toBe('Supercalifragilisticexpialidocious');
+    expect(meta.speakerID).toBeUndefined();
   });
 
   it('buildMetadataForPlatform sermon_audio defaults autoPublishOnProcessed to true when unset', () => {
