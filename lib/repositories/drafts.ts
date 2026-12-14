@@ -17,12 +17,12 @@ import type {
 } from '@/types';
 import { connectToDatabase } from '@/lib/mongodb';
 import { DraftModel, type DraftDocument } from '@/lib/models/Draft';
-import { resolveDraftTitleForStorage } from '@/lib/draft-title';
 import {
   backupNamingForStorage,
   mergeBackupFileNameSettingsPatch,
   normalizeBackupFileNameSettings,
 } from '@/lib/backup-filename';
+import { resolveSharedRootsForStorage } from '@/lib/draft-shared-roots';
 import {
   assertDraftDocumentJsonWithinLimit,
   DEFAULT_DRAFT_VISIBILITY,
@@ -177,22 +177,29 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
   const platforms = input.platforms ?? {};
   const tags = input.tags ?? [];
   const labels = input.labels ?? [];
-  const title = resolveDraftTitleForStorage({
+  const resolved = resolveSharedRootsForStorage({
     title: input.title,
+    description: input.description,
+    tags,
+    visibility,
     targets: input.targets,
     platforms,
+    thumbnailR2Key: input.thumbnailR2Key,
+    thumbnailContentType: input.thumbnailContentType,
   });
   const documentJson = stringifyDraftDocumentForStorage({
     targets: input.targets,
-    title,
-    description: input.description,
-    visibility,
-    tags,
+    title: resolved.title,
+    description: resolved.description,
+    visibility: resolved.visibility,
+    tags: resolved.tags,
     labels,
-    platforms,
+    platforms: resolved.platforms,
     backupNaming: backupNamingForStorage(input.backupNaming),
-    ...(input.thumbnailR2Key ? { thumbnailR2Key: input.thumbnailR2Key } : {}),
-    ...(input.thumbnailContentType ? { thumbnailContentType: input.thumbnailContentType } : {}),
+    ...(resolved.thumbnailR2Key ? { thumbnailR2Key: resolved.thumbnailR2Key } : {}),
+    ...(resolved.thumbnailContentType
+      ? { thumbnailContentType: resolved.thumbnailContentType }
+      : {}),
   });
   assertDraftDocumentJsonWithinLimit(documentJson);
 
@@ -420,10 +427,16 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
           : input.thumbnailContentType;
   }
 
-  const title = resolveDraftTitleForStorage({
+  const targets = input.targets ?? current.targets;
+  const resolved = resolveSharedRootsForStorage({
     title: input.title !== undefined ? input.title : current.title,
-    targets: input.targets ?? current.targets,
+    description: input.description ?? current.description,
+    tags: input.tags ?? current.tags,
+    visibility: input.visibility ?? current.visibility,
+    targets,
     platforms: mergedPlatforms,
+    thumbnailR2Key: nextThumbKey,
+    thumbnailContentType: nextThumbType,
   });
 
   const mergedBackupNaming =
@@ -438,16 +451,20 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
       : mergedBackupNaming;
 
   const documentJson = stringifyDraftDocumentForStorage({
-    targets: input.targets ?? current.targets,
-    title,
-    description: input.description ?? current.description,
-    tags: input.tags ?? current.tags,
+    targets,
+    title: resolved.title,
+    description: resolved.description,
+    tags: resolved.tags,
     labels: input.labels ?? current.labels,
-    visibility: input.visibility ?? current.visibility,
-    platforms: mergedPlatforms,
+    visibility: resolved.visibility,
+    platforms: resolved.platforms,
     backupNaming,
-    ...(nextThumbKey !== undefined ? { thumbnailR2Key: nextThumbKey } : {}),
-    ...(nextThumbType !== undefined ? { thumbnailContentType: nextThumbType } : {}),
+    ...(resolved.thumbnailR2Key !== undefined
+      ? { thumbnailR2Key: resolved.thumbnailR2Key }
+      : {}),
+    ...(resolved.thumbnailContentType !== undefined
+      ? { thumbnailContentType: resolved.thumbnailContentType }
+      : {}),
     usedInUploadAt: current.usedInUploadAt,
   });
   assertDraftDocumentJsonWithinLimit(documentJson);

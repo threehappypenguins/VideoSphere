@@ -46,9 +46,18 @@ export { MAX_DRAFT_TITLE_LENGTH } from '@/lib/youtube-metadata-limits';
 export {
   DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER,
   draftHasPersistableTitle,
+  draftHasTitleOverrides,
   resolveDraftTitleForStorage,
   type ResolveDraftTitleInput,
 } from '@/lib/draft-title';
+
+export {
+  clearStaleSermonAudioDisplayTitle,
+  resolveSharedRootsForStorage,
+  SERMON_AUDIO_SHORT_TITLE_THRESHOLD,
+  type ResolveSharedRootsInput,
+  type ResolvedSharedRoots,
+} from '@/lib/draft-shared-roots';
 
 /** String column max; entire `document` must serialize under this. */
 export const MAX_DRAFT_DOCUMENT_CHARS = 16_383;
@@ -153,6 +162,30 @@ function normalizePresentThumbnailOverrideString(v: unknown): string | undefined
   return trimmed === '' ? '' : trimmed;
 }
 
+/**
+ * Normalizes a title/description override string when the key is present.
+ * Preserves an explicit empty string so per-platform blanks round-trip (do not fall back to shared).
+ * @param v - Raw field value from draft document JSON or PATCH body.
+ * @returns Trimmed value, `''` when explicitly empty, or `undefined` when not a string.
+ */
+function normalizePresentCopyOverrideString(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim();
+  return trimmed === '' ? '' : trimmed;
+}
+
+/**
+ * Applies a string copy-override PATCH field (`titleOverride` / `descriptionOverride`).
+ * @param value - Raw patch value (`null` clears; `''` keeps explicit blank).
+ * @returns Stored override value, or `undefined` when cleared / invalid.
+ */
+function mergeStringCopyOverridePatch(value: unknown): string | undefined {
+  if (value === null) return undefined;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? '' : trimmed;
+}
+
 function stringList(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const out = v
@@ -165,32 +198,33 @@ function stringList(v: unknown): string[] | undefined {
 function normalizePerPlatformTitleDescriptionOverrides(
   o: Record<string, unknown>
 ): Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride'> {
-  const titleOverride = trimStr(o.titleOverride);
-  const descriptionOverride = trimStr(o.descriptionOverride);
-
-  return {
-    ...(titleOverride !== undefined ? { titleOverride } : {}),
-    ...(descriptionOverride !== undefined ? { descriptionOverride } : {}),
-  };
+  const out: Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride'> = {};
+  if ('titleOverride' in o) {
+    const titleOverride = normalizePresentCopyOverrideString(o.titleOverride);
+    if (titleOverride !== undefined) out.titleOverride = titleOverride;
+  }
+  if ('descriptionOverride' in o) {
+    const descriptionOverride = normalizePresentCopyOverrideString(o.descriptionOverride);
+    if (descriptionOverride !== undefined) out.descriptionOverride = descriptionOverride;
+  }
+  return out;
 }
 
 function normalizePerPlatformCopyOverrides(
   o: Record<string, unknown>
 ): Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride' | 'tagsOverride'> {
-  const titleOverride = trimStr(o.titleOverride);
-  const descriptionOverride = trimStr(o.descriptionOverride);
-  let tagsOverride: string[] | undefined;
+  const out: Pick<
+    PerPlatformCopyOverrides,
+    'titleOverride' | 'descriptionOverride' | 'tagsOverride'
+  > = {
+    ...normalizePerPlatformTitleDescriptionOverrides(o),
+  };
   if (Array.isArray(o.tagsOverride)) {
-    tagsOverride = normalizeTagList(o.tagsOverride)
+    out.tagsOverride = normalizeTagList(o.tagsOverride)
       .map((s) => s.trim())
       .filter(Boolean);
   }
-
-  return {
-    ...(titleOverride !== undefined ? { titleOverride } : {}),
-    ...(descriptionOverride !== undefined ? { descriptionOverride } : {}),
-    ...(tagsOverride !== undefined ? { tagsOverride } : {}),
-  };
+  return out;
 }
 
 function normalizeThumbnailOverrideFields(
@@ -459,10 +493,7 @@ function normalizeSermonAudioFields(sa: Record<string, unknown>): SermonAudioDra
 function normalizeBackupTitleOverrideFields(
   value: Record<string, unknown>
 ): Pick<PerPlatformCopyOverrides, 'titleOverride'> {
-  const titleOverride = trimStr(value.titleOverride);
-  return {
-    ...(titleOverride !== undefined ? { titleOverride } : {}),
-  };
+  return normalizePerPlatformTitleDescriptionOverrides(value);
 }
 
 /** Backup destinations; preserve `{}` when sent by clients with no overrides. */
@@ -814,12 +845,10 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       }
     }
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      yb.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      yb.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     if ('descriptionOverride' in p) {
-      const s = p.descriptionOverride;
-      yb.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      yb.descriptionOverride = mergeStringCopyOverridePatch(p.descriptionOverride);
     }
     if ('tagsOverride' in p) {
       if (Array.isArray(p.tagsOverride)) {
@@ -868,12 +897,10 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       }
     }
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      vm.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      vm.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     if ('descriptionOverride' in p) {
-      const s = p.descriptionOverride;
-      vm.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      vm.descriptionOverride = mergeStringCopyOverridePatch(p.descriptionOverride);
     }
     if ('tagsOverride' in p) {
       if (Array.isArray(p.tagsOverride)) {
@@ -928,7 +955,9 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     }
     if ('displayTitle' in p) {
       const s = p.displayTitle;
-      sa.displayTitle = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      // `null` / `''` clear any stored short title; omitting the key leaves the previous value.
+      sa.displayTitle =
+        typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
     if ('languageCode' in p) {
       const s = p.languageCode;
@@ -947,12 +976,10 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       sa.crossPublish = normalizeSermonAudioCrossPublishSettings(p.crossPublish);
     }
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      sa.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      sa.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     if ('descriptionOverride' in p) {
-      const s = p.descriptionOverride;
-      sa.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      sa.descriptionOverride = mergeStringCopyOverridePatch(p.descriptionOverride);
     }
     if ('tagsOverride' in p) {
       if (Array.isArray(p.tagsOverride)) {
@@ -980,12 +1007,10 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
         typeof ts === 'number' && Number.isFinite(ts) ? Math.floor(ts) : undefined;
     }
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      fb.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      fb.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     if ('descriptionOverride' in p) {
-      const s = p.descriptionOverride;
-      fb.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      fb.descriptionOverride = mergeStringCopyOverridePatch(p.descriptionOverride);
     }
     next.facebook = applyThumbnailOverridePatch(fb, p);
   }
@@ -1029,12 +1054,10 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
       lc.speakerName = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      lc.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      lc.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     if ('descriptionOverride' in p) {
-      const s = p.descriptionOverride;
-      lc.descriptionOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      lc.descriptionOverride = mergeStringCopyOverridePatch(p.descriptionOverride);
     }
     if ('visibilityOverride' in p) {
       const v = p.visibilityOverride;
@@ -1047,8 +1070,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     const p = patch.sftp;
     const sftp = { ...base.sftp };
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      sftp.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      sftp.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     next.sftp = sftp;
   }
@@ -1057,8 +1079,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     const p = patch.smb;
     const smb = { ...base.smb };
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      smb.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      smb.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     next.smb = smb;
   }
@@ -1067,8 +1088,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     const p = patch.google_drive;
     const gd = { ...base.google_drive };
     if ('titleOverride' in p) {
-      const s = p.titleOverride;
-      gd.titleOverride = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      gd.titleOverride = mergeStringCopyOverridePatch(p.titleOverride);
     }
     next.google_drive = gd;
   }
@@ -1079,24 +1099,35 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
 function resolveDraftCopyForPlatform(
   draft: Draft,
   platformFields?: {
-    titleOverride?: string;
-    descriptionOverride?: string;
-    tagsOverride?: string[];
-    visibilityOverride?: PlatformUploadVisibility;
+    titleOverride?: string | null;
+    descriptionOverride?: string | null;
+    tagsOverride?: string[] | null;
+    visibilityOverride?: PlatformUploadVisibility | null;
   }
 ): { title: string; description: string; tags: string[] } {
-  const title = platformFields?.titleOverride?.trim() || draft.title.trim();
-  const description = platformFields?.descriptionOverride?.trim() || draft.description.trim();
-  const tagSource = platformFields?.tagsOverride ?? draft.tags;
+  const title =
+    platformFields?.titleOverride !== undefined && platformFields.titleOverride !== null
+      ? platformFields.titleOverride.trim()
+      : draft.title.trim();
+  const description =
+    platformFields?.descriptionOverride !== undefined &&
+    platformFields.descriptionOverride !== null
+      ? platformFields.descriptionOverride.trim()
+      : draft.description.trim();
+  const tagSource =
+    platformFields?.tagsOverride !== undefined && platformFields.tagsOverride !== null
+      ? platformFields.tagsOverride
+      : draft.tags;
   const tags = tagSource.map((t) => t.trim()).filter((t) => t.length > 0);
   return { title, description, tags };
 }
 
 function resolveVisibilityForPlatform(
   draft: Draft,
-  platformFields?: { visibilityOverride?: PlatformUploadVisibility }
+  platformFields?: { visibilityOverride?: PlatformUploadVisibility | null }
 ): PlatformUploadVisibility {
-  return platformFields?.visibilityOverride ?? draft.visibility;
+  const override = platformFields?.visibilityOverride;
+  return override !== undefined && override !== null ? override : draft.visibility;
 }
 
 function resolveThumbnailForPlatform(
@@ -1226,7 +1257,9 @@ export function buildMetadataForPlatform(
       thumbnailR2Key,
       thumbnailContentType,
       fullTitle: title,
-      ...(sa?.displayTitle?.trim() ? { displayTitle: sa.displayTitle.trim() } : {}),
+      ...(title.length > 30 && sa?.displayTitle?.trim()
+        ? { displayTitle: sa.displayTitle.trim() }
+        : {}),
       ...(sa?.subtitle?.trim() ? { subtitle: sa.subtitle.trim() } : {}),
       ...(sa?.seriesID !== undefined ? { seriesID: sa.seriesID } : {}),
       ...(sa?.speakerName?.trim() ? { speakerName: sa.speakerName.trim() } : {}),

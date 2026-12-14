@@ -155,14 +155,33 @@ export interface GoogleDriveDraftFields extends Pick<PerPlatformCopyOverrides, '
 /**
  * Optional per-platform overrides for shared draft copy (title, description, tags).
  * When set, distribution uses these values instead of the document-root fields for that platform.
+ *
+ * String override semantics (title/description):
+ * - Omitted/`undefined` — use the shared document-root field.
+ * - `''` — explicit per-platform empty value (do not fall back to shared).
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+ *
+ * Tags override semantics:
+ * - Omitted/`undefined` — use shared tags.
+ * - `string[]` (including `[]`) — per-platform tags.
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
  */
 export interface PerPlatformCopyOverrides {
-  /** Platform-specific title; maps to each API's title field (e.g. SA `fullTitle`, YouTube `snippet.title`). */
-  titleOverride?: string;
-  /** Platform-specific description/body text. */
-  descriptionOverride?: string;
-  /** Platform-specific tags; mapped per API (e.g. YouTube `snippet.tags`, Vimeo `tags`). */
-  tagsOverride?: string[];
+  /**
+   * Platform-specific title; maps to each API's title field (e.g. SA `fullTitle`, YouTube `snippet.title`).
+   * @see PerPlatformCopyOverrides for `undefined` / `''` / `null` semantics.
+   */
+  titleOverride?: string | null;
+  /**
+   * Platform-specific description/body text.
+   * @see PerPlatformCopyOverrides for `undefined` / `''` / `null` semantics.
+   */
+  descriptionOverride?: string | null;
+  /**
+   * Platform-specific tags; mapped per API (e.g. YouTube `snippet.tags`, Vimeo `tags`).
+   * @see PerPlatformCopyOverrides for tags override semantics.
+   */
+  tagsOverride?: string[] | null;
 }
 
 /**
@@ -170,8 +189,13 @@ export interface PerPlatformCopyOverrides {
  * When set, distribution uses these values instead of the document-root fields for that platform.
  */
 export interface PerPlatformOverrides extends PerPlatformCopyOverrides {
-  /** Platform-specific privacy (YouTube and Vimeo only). */
-  visibilityOverride?: PlatformUploadVisibility;
+  /**
+   * Platform-specific privacy (YouTube, Vimeo, Let's Church).
+   * - Omitted/`undefined` — use shared visibility.
+   * - Visibility enum — per-platform value.
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  visibilityOverride?: PlatformUploadVisibility | null;
   /**
    * Platform-specific draft thumbnail R2 key when not using the shared draft thumbnail.
    * - Omitted/`undefined` — use the shared draft thumbnail.
@@ -380,8 +404,13 @@ export interface SermonAudioDraftFields
   seriesID?: number;
   /** Scripture reference text (SA `bibleText`). */
   bibleText?: string;
-  /** Short title when the full title is long (SA `displayTitle`; not the series name). */
-  displayTitle?: string;
+  /**
+   * Short title when the full title is long (SA `displayTitle`; not the series name).
+   * - Omitted/`undefined` — no short title stored (or not present on this patch).
+   * - Non-empty string — short title to send when full title exceeds 30 characters.
+   * - `''` / `null` — PATCH/editor clear sentinel; merge removes any stored short title.
+   */
+  displayTitle?: string | null;
   /** Language code from `GET /v2/node/languages` (SA `languageCode`; defaults to `en`). */
   languageCode?: string;
   /** When not explicitly false, publish automatically after SA video processing completes (defaults to on). */

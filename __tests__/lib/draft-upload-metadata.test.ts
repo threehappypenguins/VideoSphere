@@ -16,6 +16,7 @@ import {
   parsePlatformsFromRequestBody,
   parseTagsFromRequestBody,
   resolveDraftTitleForStorage,
+  resolveSharedRootsForStorage,
   stringifyDraftDocumentForStorage,
   visibilityFromRow,
 } from '@/lib/draft-upload-metadata';
@@ -24,22 +25,33 @@ import type { Draft, DraftPlatforms } from '@/types';
 const defaultBackupNaming = normalizeBackupFileNameSettings(undefined);
 
 describe('draft-upload-metadata', () => {
-  it('resolveDraftTitleForStorage prefers shared title when set', () => {
+  it('resolveDraftTitleForStorage prefers first override when any titleOverride is set', () => {
     expect(
       resolveDraftTitleForStorage({
         title: ' Shared ',
         targets: ['youtube', 'vimeo'],
         platforms: {
           youtube: { titleOverride: 'YouTube only' },
+          vimeo: { titleOverride: 'Vimeo only' },
         },
+      })
+    ).toBe('YouTube only');
+  });
+
+  it('resolveDraftTitleForStorage uses shared title when no overrides are present', () => {
+    expect(
+      resolveDraftTitleForStorage({
+        title: ' Shared ',
+        targets: ['youtube', 'vimeo'],
+        platforms: {},
       })
     ).toBe('Shared');
   });
 
-  it('resolveDraftTitleForStorage uses first non-empty override when shared title is empty', () => {
+  it('resolveDraftTitleForStorage uses first non-empty override among selected targets', () => {
     expect(
       resolveDraftTitleForStorage({
-        title: '',
+        title: 'Stale shared',
         targets: ['youtube', 'vimeo', 'sermon_audio'],
         platforms: {
           vimeo: { titleOverride: 'Vimeo Title' },
@@ -550,6 +562,234 @@ describe('draft-upload-metadata', () => {
       youtube: { categoryId: '22' },
       facebook: {},
     });
+  });
+
+  it('mergeDraftPlatformsPatch preserves explicit empty descriptionOverride', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          youtube: { descriptionOverride: 'Old YT' },
+          vimeo: { descriptionOverride: 'Old Vimeo' },
+        },
+        {
+          youtube: { descriptionOverride: '' },
+          vimeo: { descriptionOverride: 'Keep me' },
+        }
+      )
+    ).toEqual({
+      youtube: { descriptionOverride: '' },
+      vimeo: { descriptionOverride: 'Keep me' },
+    });
+  });
+
+  it('mergeDraftPlatformsPatch clears copy overrides when patch sends null', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          youtube: {
+            categoryId: '22',
+            titleOverride: 'YT',
+            descriptionOverride: 'Desc',
+            tagsOverride: ['a'],
+            visibilityOverride: 'private',
+          },
+        },
+        {
+          youtube: {
+            titleOverride: null,
+            descriptionOverride: null,
+            tagsOverride: null,
+            visibilityOverride: null,
+          },
+        }
+      )
+    ).toEqual({
+      youtube: { categoryId: '22' },
+    });
+  });
+
+  it('mergeDraftPlatformsPatch leaves copy overrides unchanged when keys are omitted', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          youtube: {
+            titleOverride: 'Keep title',
+            descriptionOverride: 'Keep description',
+          },
+        },
+        {
+          youtube: { categoryId: '22' },
+        }
+      )
+    ).toEqual({
+      youtube: {
+        categoryId: '22',
+        titleOverride: 'Keep title',
+        descriptionOverride: 'Keep description',
+      },
+    });
+  });
+
+  it('normalizeDraftPlatforms preserves explicit empty title and description overrides', () => {
+    expect(
+      normalizeDraftPlatforms({
+        youtube: { titleOverride: '', descriptionOverride: '' },
+      })
+    ).toEqual({
+      youtube: { titleOverride: '', descriptionOverride: '' },
+    });
+  });
+
+  it('resolveSharedRootsForStorage rewrites roots from first platform overrides', () => {
+    const resolved = resolveSharedRootsForStorage({
+      title: 'Stale shared title',
+      description: 'Stale shared description',
+      tags: ['stale'],
+      visibility: 'public',
+      targets: ['youtube', 'vimeo'],
+      platforms: {
+        youtube: {
+          titleOverride: 'YT Title',
+          descriptionOverride: '',
+          tagsOverride: ['yt-tag'],
+          visibilityOverride: 'unlisted',
+        },
+        vimeo: {
+          titleOverride: 'Vimeo Title',
+          descriptionOverride: 'Vimeo Desc',
+          tagsOverride: ['vimeo-tag'],
+          visibilityOverride: 'private',
+        },
+      },
+    });
+
+    expect(resolved.title).toBe('YT Title');
+    expect(resolved.description).toBe('');
+    expect(resolved.tags).toEqual(['yt-tag']);
+    expect(resolved.visibility).toBe('unlisted');
+  });
+
+  it('buildMetadataForPlatform keeps blank descriptionOverride instead of shared description', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['youtube', 'vimeo'],
+      title: 'Shared Title',
+      description: 'Shared Description',
+      tags: [],
+      visibility: 'public',
+      platforms: {
+        youtube: { descriptionOverride: 'YT Desc' },
+        vimeo: { descriptionOverride: '' },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    expect(buildMetadataForPlatform(draft, 'youtube').description).toBe('YT Desc');
+    expect(buildMetadataForPlatform(draft, 'vimeo').description).toBe('');
+  });
+
+  it('mergeDraftPlatformsPatch clears sermon_audio displayTitle when patch sends null or empty', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          sermon_audio: {
+            speakerName: 'Rev. Smith',
+            displayTitle: 'Old short',
+          },
+        },
+        {
+          sermon_audio: {
+            displayTitle: null,
+          },
+        }
+      )
+    ).toEqual({
+      sermon_audio: {
+        speakerName: 'Rev. Smith',
+      },
+    });
+
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          sermon_audio: {
+            displayTitle: 'Old short',
+          },
+        },
+        {
+          sermon_audio: {
+            displayTitle: '',
+          },
+        }
+      )
+    ).toEqual({
+      sermon_audio: {},
+    });
+  });
+
+  it('mergeDraftPlatformsPatch keeps sermon_audio displayTitle when the key is omitted', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          sermon_audio: {
+            displayTitle: 'Old short',
+            speakerName: 'Rev. Smith',
+          },
+        },
+        {
+          sermon_audio: {
+            speakerName: 'Rev. Smith',
+          },
+        }
+      )
+    ).toEqual({
+      sermon_audio: {
+        displayTitle: 'Old short',
+        speakerName: 'Rev. Smith',
+      },
+    });
+  });
+
+  it('buildMetadataForPlatform omits sermon_audio displayTitle when title is 30 chars or fewer', () => {
+    const shortTitle = 'A'.repeat(30);
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['sermon_audio'],
+      title: shortTitle,
+      description: 'D',
+      tags: [],
+      visibility: 'public',
+      platforms: {
+        sermon_audio: {
+          displayTitle: 'Stale short',
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const meta = buildMetadataForPlatform(draft, 'sermon_audio');
+    expect(meta.displayTitle).toBeUndefined();
+  });
+
+  it('resolveSharedRootsForStorage clears stale sermon_audio displayTitle when title is short', () => {
+    const resolved = resolveSharedRootsForStorage({
+      title: 'Short enough title here!!',
+      description: '',
+      tags: [],
+      visibility: 'public',
+      targets: ['sermon_audio'],
+      platforms: {
+        sermon_audio: {
+          displayTitle: 'Should clear',
+        },
+      },
+    });
+
+    expect(resolved.platforms.sermon_audio?.displayTitle).toBeUndefined();
   });
 
   it('buildMetadataForPlatform passes playlistTitles and playlistIds for YouTube', () => {

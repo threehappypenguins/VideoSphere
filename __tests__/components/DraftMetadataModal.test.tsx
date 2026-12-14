@@ -219,6 +219,58 @@ describe('DraftMetadataModal shared metadata overrides', () => {
     expect(document.querySelector('#edit-tags-facebook')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Tags — Facebook/i)).not.toBeInTheDocument();
   });
+
+  it('promotes first platform title and clears overrides with null when re-checking use shared', async () => {
+    const user = userEvent.setup();
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: 'Stale shared',
+        targets: ['youtube', 'vimeo'],
+        platforms: {
+          youtube: { titleOverride: 'YouTube Title' },
+          vimeo: { titleOverride: 'Vimeo Title' },
+        },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+
+    expect(document.getElementById('edit-title-youtube')).toBeInTheDocument();
+
+    const titleSharedLabel = screen.getByTitle(/all selected targets share one title/i);
+    const titleSharedCheckbox = titleSharedLabel.querySelector(
+      'input[type="checkbox"]'
+    ) as HTMLInputElement;
+    expect(titleSharedCheckbox).not.toBeChecked();
+    await user.click(titleSharedCheckbox);
+
+    await waitFor(() => {
+      expect(latestRef.current?.title).toBe('YouTube Title');
+      expect(latestRef.current?.platforms.youtube?.titleOverride).toBeNull();
+      expect(latestRef.current?.platforms.vimeo?.titleOverride).toBeNull();
+    });
+    expect(titleSharedCheckbox).toBeChecked();
+    expect(screen.getByLabelText(/^Title(\s*\*)?$/i)).toHaveValue('YouTube Title');
+  });
 });
 
 describe('DraftMetadataModal SermonAudio short title', () => {
@@ -290,6 +342,91 @@ describe('DraftMetadataModal SermonAudio short title', () => {
     await user.clear(shortTitleInput);
     await user.type(shortTitleInput, 'C'.repeat(35));
     expect(shortTitleInput).toHaveValue('C'.repeat(30));
+  }, 10000);
+
+  it('clears short title when the main title is shortened to 30 characters or fewer', async () => {
+    const user = userEvent.setup({ delay: null });
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: longSharedTitle,
+        targets: ['sermon_audio'],
+        platforms: { sermon_audio: { displayTitle: 'Short kept' } },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+    expect(screen.getByLabelText(/Short Title/i)).toHaveValue('Short kept');
+
+    const titleInput = screen.getByLabelText(/^Title(\s*\*)?$/i);
+    await user.clear(titleInput);
+    await user.type(titleInput, 'A'.repeat(30));
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/Short Title/i)).not.toBeInTheDocument();
+      // null clear sentinel so a later save does not omit the key and revive the old value
+      expect(latestRef.current?.platforms.sermon_audio?.displayTitle).toBeNull();
+    });
+  }, 10000);
+
+  it('keeps an empty string when the short title field is cleared so save can remove the stored value', async () => {
+    const user = userEvent.setup({ delay: null });
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: longSharedTitle,
+        targets: ['sermon_audio'],
+        platforms: { sermon_audio: { displayTitle: 'Old short' } },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+    const shortTitleInput = screen.getByLabelText(/Short Title/i);
+    expect(shortTitleInput).toHaveValue('Old short');
+
+    await user.clear(shortTitleInput);
+
+    await waitFor(() => {
+      // Empty string is JSON-serialized and cleared by merge; do not convert to null here
+      // (null is reserved for the auto-clear effect when the short-title field is hidden).
+      expect(latestRef.current?.platforms.sermon_audio?.displayTitle).toBe('');
+    });
   }, 10000);
 
   it('shows the SermonAudio language field with help text and defaults to English', async () => {

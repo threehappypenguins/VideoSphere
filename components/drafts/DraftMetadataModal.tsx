@@ -134,6 +134,13 @@ import {
   MAX_DRAFT_THUMBNAIL_BYTES,
   type DraftThumbnailPlatform,
 } from '@/lib/draft-thumbnail';
+import { DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER } from '@/lib/draft-title';
+import {
+  DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER,
+  DRAFT_TAGS_OVERRIDE_PLATFORM_ORDER,
+  DRAFT_VISIBILITY_OVERRIDE_PLATFORM_ORDER,
+  SERMON_AUDIO_SHORT_TITLE_THRESHOLD,
+} from '@/lib/draft-shared-roots';
 import {
   PlatformIcon,
   PlatformOverrideLabel,
@@ -328,9 +335,7 @@ function showDraftThumbnailUploadSection(targets: ConnectedAccountPlatform[]): b
 }
 
 /** SermonAudio short title (`displayTitle`) max length (including spaces). */
-const SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH = 30;
-/** SermonAudio short title field is offered when the effective title exceeds this length. */
-const SERMON_AUDIO_SHORT_TITLE_THRESHOLD = SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH;
+const SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH = SERMON_AUDIO_SHORT_TITLE_THRESHOLD;
 
 function isOverridePlatform(platform: ConnectedAccountPlatform): platform is OverridePlatform {
   return (OVERRIDE_PLATFORMS as readonly string[]).includes(platform);
@@ -353,19 +358,23 @@ function sortPrivacyPlatforms(platforms: PrivacyPlatform[]): PrivacyPlatform[] {
 }
 
 function platformUsesSharedTitle(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.titleOverride === undefined;
+  const override = fields?.titleOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedDescription(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.descriptionOverride === undefined;
+  const override = fields?.descriptionOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedTags(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.tagsOverride === undefined;
+  const override = fields?.tagsOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedVisibility(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.visibilityOverride === undefined;
+  const override = fields?.visibilityOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedThumbnail(fields: PerPlatformOverrides | undefined): boolean {
@@ -382,7 +391,8 @@ function sortOverridePlatforms(platforms: OverridePlatform[]): OverridePlatform[
 
 function sermonAudioEffectiveTitle(value: DraftEditorValues, usePerPlatformTitle: boolean): string {
   if (usePerPlatformTitle) {
-    return value.platforms.sermon_audio?.titleOverride ?? value.title;
+    const override = value.platforms.sermon_audio?.titleOverride;
+    if (override !== undefined && override !== null) return override;
   }
   return value.title;
 }
@@ -2047,24 +2057,26 @@ export function DraftMetadataModal({
 
     if (field === 'tags') {
       let nextPlatforms: DraftPlatforms = { ...value.platforms };
+      let nextTags = value.tags;
+      if (useShared) {
+        for (const platform of DRAFT_TAGS_OVERRIDE_PLATFORM_ORDER) {
+          if (!selectedTagPlatforms.includes(platform)) continue;
+          const override = nextPlatforms[platform]?.tagsOverride;
+          if (override !== undefined && override !== null) {
+            nextTags = [...override];
+            break;
+          }
+        }
+      }
       for (const platform of selectedTagPlatforms) {
         const current = nextPlatforms[platform] ?? {};
-        let next: DraftPlatforms[TagOverridePlatform];
-
-        if (useShared) {
-          const { tagsOverride, ...rest } = current;
-          next =
-            Object.keys(rest).length > 0
-              ? (rest as NonNullable<DraftPlatforms[TagOverridePlatform]>)
-              : undefined;
-        } else {
-          next = { ...current, tagsOverride: [...value.tags] };
-        }
-
+        const next: DraftPlatforms[TagOverridePlatform] = useShared
+          ? { ...current, tagsOverride: null }
+          : { ...current, tagsOverride: [...value.tags] };
         nextPlatforms = { ...nextPlatforms, [platform]: next };
       }
 
-      onChange({ ...value, platforms: nextPlatforms });
+      onChange({ ...value, tags: nextTags, platforms: nextPlatforms });
       if (useShared) {
         setPlatformOverrideTagInput({});
       }
@@ -2073,90 +2085,109 @@ export function DraftMetadataModal({
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
     if (field === 'title') {
+      let nextTitle = value.title;
+      if (useShared) {
+        for (const platform of DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER) {
+          if (!selectedTitleTargetPlatforms.includes(platform)) continue;
+          const override = nextPlatforms[platform]?.titleOverride;
+          if (override !== undefined && override !== null) {
+            nextTitle = override;
+            break;
+          }
+        }
+      }
       for (const platform of selectedTitleTargetPlatforms) {
         const current = nextPlatforms[platform] ?? {};
-        let next: DraftPlatforms[TitleTargetPlatform];
-
-        if (useShared) {
-          const { titleOverride, ...rest } = current;
-          next =
-            Object.keys(rest).length > 0
-              ? (rest as NonNullable<DraftPlatforms[TitleTargetPlatform]>)
-              : undefined;
-        } else {
-          next = { ...current, titleOverride: value.title };
-        }
-
+        const next: DraftPlatforms[TitleTargetPlatform] = useShared
+          ? { ...current, titleOverride: null }
+          : { ...current, titleOverride: value.title };
         nextPlatforms = { ...nextPlatforms, [platform]: next };
       }
 
-      onChange({ ...value, platforms: nextPlatforms });
+      onChange({ ...value, title: nextTitle, platforms: nextPlatforms });
       return;
     }
 
+    let nextDescription = value.description;
+    if (useShared) {
+      for (const platform of DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedOverridePlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.descriptionOverride;
+        if (override !== undefined && override !== null) {
+          nextDescription = override;
+          break;
+        }
+      }
+    }
     for (const platform of selectedOverridePlatforms) {
       const current = nextPlatforms[platform] ?? {};
-      let next: DraftPlatforms[OverridePlatform];
-
-      if (useShared) {
-        const { descriptionOverride, ...rest } = current;
-        next =
-          Object.keys(rest).length > 0
-            ? (rest as NonNullable<DraftPlatforms[OverridePlatform]>)
-            : undefined;
-      } else {
-        next = { ...current, descriptionOverride: value.description };
-      }
-
+      const next: DraftPlatforms[OverridePlatform] = useShared
+        ? { ...current, descriptionOverride: null }
+        : { ...current, descriptionOverride: value.description };
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({ ...value, description: nextDescription, platforms: nextPlatforms });
   };
 
   const setUseSharedVisibility = (useShared: boolean) => {
     if (!value) return;
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextVisibility = value.visibility;
+    if (useShared) {
+      for (const platform of DRAFT_VISIBILITY_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedPrivacyPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.visibilityOverride;
+        if (override !== undefined && override !== null) {
+          nextVisibility = override;
+          break;
+        }
+      }
+    }
     for (const platform of selectedPrivacyPlatforms) {
       const current = nextPlatforms[platform] ?? {};
-      let next: DraftPlatforms[PrivacyPlatform];
-
-      if (useShared) {
-        const { visibilityOverride, ...rest } = current;
-        next =
-          Object.keys(rest).length > 0
-            ? (rest as NonNullable<DraftPlatforms[PrivacyPlatform]>)
-            : undefined;
-      } else {
-        next = { ...current, visibilityOverride: value.visibility };
-      }
-
+      const next: DraftPlatforms[PrivacyPlatform] = useShared
+        ? { ...current, visibilityOverride: null }
+        : { ...current, visibilityOverride: value.visibility };
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({ ...value, visibility: nextVisibility, platforms: nextPlatforms });
   };
 
   const setUseSharedThumbnail = (useShared: boolean) => {
     if (!value) return;
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextThumbKey = value.thumbnailR2Key;
+    let nextThumbType = value.thumbnailContentType;
+    let nextThumbPreview = value.thumbnailPreviewUrl;
+    if (useShared) {
+      for (const platform of DRAFT_THUMBNAIL_PLATFORM_ORDER) {
+        if (!selectedThumbnailPlatforms.includes(platform)) continue;
+        const fields = nextPlatforms[platform];
+        if (!fields || !('thumbnailR2KeyOverride' in fields)) continue;
+        const key = fields.thumbnailR2KeyOverride;
+        if (key === undefined || key === null) continue;
+        nextThumbKey = key === '' ? undefined : key;
+        const type = fields.thumbnailContentTypeOverride;
+        nextThumbType =
+          type === undefined || type === null || type === '' ? undefined : type;
+        nextThumbPreview = fields.thumbnailPreviewUrlOverride;
+        break;
+      }
+    }
     for (const platform of selectedThumbnailPlatforms) {
       const current = nextPlatforms[platform] ?? {};
       let next: DraftPlatforms[DraftThumbnailPlatform];
 
       if (useShared) {
-        const {
-          thumbnailR2KeyOverride: _thumbnailR2KeyOverride,
-          thumbnailContentTypeOverride: _thumbnailContentTypeOverride,
-          thumbnailPreviewUrlOverride: _thumbnailPreviewUrlOverride,
-          ...rest
-        } = current;
         next = {
-          ...rest,
+          ...current,
           thumbnailR2KeyOverride: null,
           thumbnailContentTypeOverride: null,
+          thumbnailPreviewUrlOverride: undefined,
         };
       } else {
         next = {
@@ -2170,7 +2201,13 @@ export function DraftMetadataModal({
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({
+      ...value,
+      thumbnailR2Key: nextThumbKey,
+      thumbnailContentType: nextThumbType,
+      thumbnailPreviewUrl: nextThumbPreview,
+      platforms: nextPlatforms,
+    });
     if (useShared) {
       setThumbnailFileNames((prev) => {
         const next = { ...prev };
@@ -2247,6 +2284,23 @@ export function DraftMetadataModal({
     },
     [onChange, value]
   );
+
+  useEffect(() => {
+    if (!value || !showSermonAudioFields) return;
+    if (needsSermonAudioShortTitle(sermonAudioEffectiveTitleText)) return;
+    // Auto-clear only a leftover non-empty short title when the field is hidden.
+    // Skip if already cleared (`''` / `null` / omitted) so we do not fight the input onChange.
+    // Use `null` (not `undefined`) so PATCH includes an explicit clear sentinel.
+    const existing = sermonAudioFields?.displayTitle;
+    if (existing == null || existing.trim() === '') return;
+    updateSermonAudioFields({ displayTitle: null });
+  }, [
+    value,
+    showSermonAudioFields,
+    sermonAudioFields?.displayTitle,
+    sermonAudioEffectiveTitleText,
+    updateSermonAudioFields,
+  ]);
 
   const updateYouTubeFields = useCallback(
     (patch: Partial<YouTubeDraftFields>) => {
@@ -5439,7 +5493,9 @@ export function DraftMetadataModal({
                           <SermonAudioShortTitleField
                             className="mt-3"
                             value={sermonAudioFields?.displayTitle ?? ''}
-                            onChange={(next) => updateSermonAudioFields({ displayTitle: next })}
+                            onChange={(next) =>
+                              updateSermonAudioFields({ displayTitle: next })
+                            }
                             fieldBorderClassName={fieldBorderClass('sermon_audio.displayTitle')}
                           />
                         ) : null}

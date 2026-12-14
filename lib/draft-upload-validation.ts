@@ -42,14 +42,18 @@ function usesSharedVisibilityGlobally(
   draft: DraftUploadValidationInput,
   platforms: readonly PrivacyPlatform[]
 ): boolean {
-  return platforms.every((platform) => draft.platforms[platform]?.visibilityOverride === undefined);
+  return platforms.every((platform) => {
+    const override = draft.platforms[platform]?.visibilityOverride;
+    return override === undefined || override === null;
+  });
 }
 
 function effectiveVisibilityForPlatform(
   draft: DraftUploadValidationInput,
   platform: PrivacyPlatform
 ): PlatformUploadVisibility {
-  return draft.platforms[platform]?.visibilityOverride ?? draft.visibility;
+  const override = draft.platforms[platform]?.visibilityOverride;
+  return override !== undefined && override !== null ? override : draft.visibility;
 }
 
 function selectedTitlePlatforms(targets: ConnectedAccountPlatform[]): TitlePlatform[] {
@@ -60,7 +64,10 @@ function usesSharedTitleGlobally(
   draft: DraftUploadValidationInput,
   platforms: readonly TitlePlatform[]
 ): boolean {
-  return platforms.every((platform) => draft.platforms[platform]?.titleOverride === undefined);
+  return platforms.every((platform) => {
+    const override = draft.platforms[platform]?.titleOverride;
+    return override === undefined || override === null;
+  });
 }
 
 function effectiveTitleForPlatform(
@@ -68,7 +75,8 @@ function effectiveTitleForPlatform(
   platform: TitlePlatform
 ): string {
   const fields = draft.platforms[platform];
-  return fields?.titleOverride !== undefined ? fields.titleOverride : draft.title;
+  const override = fields?.titleOverride;
+  return override !== undefined && override !== null ? override : draft.title;
 }
 
 function pushIfEmpty(
