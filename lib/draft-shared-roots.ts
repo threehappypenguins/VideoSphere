@@ -8,6 +8,10 @@ import {
   type ResolveDraftDateInput,
 } from '@/lib/draft-date';
 import {
+  resolveDraftSeriesNameForStorage,
+  type ResolveDraftSeriesInput,
+} from '@/lib/draft-series';
+import {
   resolveDraftSpeakerNameForStorage,
   type ResolveDraftSpeakerInput,
 } from '@/lib/draft-speaker';
@@ -67,6 +71,7 @@ export const SERMON_AUDIO_SHORT_TITLE_THRESHOLD = 30;
  * @property tags - Submitted or current shared tags.
  * @property recordedDate - Submitted or current shared calendar date (`YYYY-MM-DD`).
  * @property speakerName - Submitted or current shared speaker display name.
+ * @property seriesName - Submitted or current shared series / playlist display name.
  * @property visibility - Submitted or current shared visibility.
  * @property targets - Selected publish/backup targets.
  * @property platforms - Merged per-platform fields (after PATCH merge when updating).
@@ -79,6 +84,7 @@ export interface ResolveSharedRootsInput {
   tags: string[];
   recordedDate?: string;
   speakerName?: string;
+  seriesName?: string;
   visibility: PlatformUploadVisibility;
   targets: readonly ConnectedAccountPlatform[];
   platforms: DraftPlatforms;
@@ -93,6 +99,7 @@ export interface ResolveSharedRootsInput {
  * @property tags - Root tags after override rewrite.
  * @property recordedDate - Root calendar date after override rewrite (`undefined` when empty).
  * @property speakerName - Root speaker name after override rewrite (`undefined` when empty).
+ * @property seriesName - Root series / playlist name after override rewrite (`undefined` when empty).
  * @property visibility - Root visibility after override rewrite.
  * @property thumbnailR2Key - Root thumbnail key after override rewrite (`undefined` = none).
  * @property thumbnailContentType - Root thumbnail content type after override rewrite.
@@ -104,6 +111,7 @@ export interface ResolvedSharedRoots {
   tags: string[];
   recordedDate?: string;
   speakerName?: string;
+  seriesName?: string;
   visibility: PlatformUploadVisibility;
   thumbnailR2Key?: string;
   thumbnailContentType?: string;
@@ -153,6 +161,14 @@ export function resolveSharedRootsForStorage(input: ResolveSharedRootsInput): Re
   };
   const speakerNameResolved = resolveDraftSpeakerNameForStorage(speakerInput);
   const speakerName = speakerNameResolved === '' ? undefined : speakerNameResolved;
+
+  const seriesInput: ResolveDraftSeriesInput = {
+    seriesName: input.seriesName,
+    targets: input.targets,
+    platforms: input.platforms,
+  };
+  const seriesNameResolved = resolveDraftSeriesNameForStorage(seriesInput);
+  const seriesName = seriesNameResolved === '' ? undefined : seriesNameResolved;
 
   let description = input.description;
   for (const platform of DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER) {
@@ -204,6 +220,7 @@ export function resolveSharedRootsForStorage(input: ResolveSharedRootsInput): Re
     tags,
     ...(recordedDate !== undefined ? { recordedDate } : {}),
     ...(speakerName !== undefined ? { speakerName } : {}),
+    ...(seriesName !== undefined ? { seriesName } : {}),
     visibility,
     thumbnailR2Key,
     thumbnailContentType,

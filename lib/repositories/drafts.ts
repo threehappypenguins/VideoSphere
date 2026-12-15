@@ -54,6 +54,7 @@ function mongoDocToDraft(doc: DraftDocument): Draft {
     tags: parsed.tags,
     ...(parsed.recordedDate ? { recordedDate: parsed.recordedDate } : {}),
     ...(parsed.speakerName ? { speakerName: parsed.speakerName } : {}),
+    ...(parsed.seriesName ? { seriesName: parsed.seriesName } : {}),
     labels: parsed.labels,
     visibility: parsed.visibility,
     platforms: parsed.platforms,
@@ -85,6 +86,7 @@ export async function markDraftUsedInUpload(
       tags: draft.tags,
       ...(draft.recordedDate ? { recordedDate: draft.recordedDate } : {}),
       ...(draft.speakerName ? { speakerName: draft.speakerName } : {}),
+      ...(draft.seriesName ? { seriesName: draft.seriesName } : {}),
       labels: draft.labels ?? [],
       platforms: draft.platforms,
       backupNaming: draft.backupNaming,
@@ -174,6 +176,11 @@ export interface CreateDraftInput {
    * `null` is an explicit clear (same as PATCH); stored document omits the field.
    */
   speakerName?: string | null;
+  /**
+   * Shared series / playlist display name for YouTube / SermonAudio / Let's Church.
+   * `null` is an explicit clear (same as PATCH); stored document omits the field.
+   */
+  seriesName?: string | null;
   /** Organizational draft labels; default []. */
   labels?: string[];
   visibility?: PlatformUploadVisibility;
@@ -203,12 +210,19 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
       : input.speakerName.trim() === ''
         ? undefined
         : input.speakerName.trim();
+  const seriesName =
+    input.seriesName === null || input.seriesName === undefined
+      ? undefined
+      : input.seriesName.trim() === ''
+        ? undefined
+        : input.seriesName.trim();
   const resolved = resolveSharedRootsForStorage({
     title: input.title,
     description: input.description,
     tags,
     recordedDate,
     speakerName,
+    seriesName,
     visibility,
     targets: input.targets,
     platforms,
@@ -223,6 +237,7 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
     tags: resolved.tags,
     ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
     ...(resolved.speakerName !== undefined ? { speakerName: resolved.speakerName } : {}),
+    ...(resolved.seriesName !== undefined ? { seriesName: resolved.seriesName } : {}),
     labels,
     platforms: resolved.platforms,
     backupNaming: backupNamingForStorage(input.backupNaming),
@@ -392,6 +407,8 @@ export interface UpdateDraftInput {
   recordedDate?: string | null;
   /** Shared speaker display name; pass `null` or `''` to clear. */
   speakerName?: string | null;
+  /** Shared series / playlist display name; pass `null` or `''` to clear. */
+  seriesName?: string | null;
   labels?: string[];
   visibility?: PlatformUploadVisibility;
   /** Partial platforms object from PATCH; merged without wiping omitted fields. */
@@ -420,6 +437,7 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     input.tags !== undefined ||
     input.recordedDate !== undefined ||
     input.speakerName !== undefined ||
+    input.seriesName !== undefined ||
     input.labels !== undefined ||
     input.visibility !== undefined ||
     input.platformsPatch !== undefined ||
@@ -480,12 +498,21 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
           ? undefined
           : input.speakerName.trim()
         : current.speakerName;
+  const nextSeriesName =
+    input.seriesName === null
+      ? undefined
+      : input.seriesName !== undefined
+        ? input.seriesName.trim() === ''
+          ? undefined
+          : input.seriesName.trim()
+        : current.seriesName;
   const resolved = resolveSharedRootsForStorage({
     title: input.title !== undefined ? input.title : current.title,
     description: input.description ?? current.description,
     tags: input.tags ?? current.tags,
     recordedDate: nextRecordedDate,
     speakerName: nextSpeakerName,
+    seriesName: nextSeriesName,
     visibility: input.visibility ?? current.visibility,
     targets,
     platforms: mergedPlatforms,
@@ -511,6 +538,7 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     tags: resolved.tags,
     ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
     ...(resolved.speakerName !== undefined ? { speakerName: resolved.speakerName } : {}),
+    ...(resolved.seriesName !== undefined ? { seriesName: resolved.seriesName } : {}),
     labels: input.labels ?? current.labels,
     visibility: resolved.visibility,
     platforms: resolved.platforms,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -26,8 +26,8 @@ interface LetsChurchSpeakerComboboxProps {
 }
 
 /**
- * Let's Church speaker picker with search and a Create option for new channel speakers.
- * Create calls the Let's Church API immediately and stores the returned speaker id.
+ * Let's Church speaker picker with search. Type a new name and press Enter to create
+ * the speaker on Let's Church immediately.
  * @param props - Picker configuration and callbacks.
  * @returns Speaker picker UI.
  */
@@ -84,21 +84,22 @@ export function LetsChurchSpeakerCombobox({
   }, [open, query]);
 
   const trimmedQuery = query.trim();
-  const createName = trimmedQuery || speakerName.trim();
-  const showCreateOption =
+  const canCreate =
     !loading &&
-    createName !== '' &&
-    !speakers.some((speaker) => speaker.name.trim().toLowerCase() === createName.toLowerCase());
+    !creating &&
+    trimmedQuery !== '' &&
+    !speakers.some((speaker) => speaker.name.trim().toLowerCase() === trimmedQuery.toLowerCase());
 
-  const handleCreate = async () => {
-    if (!createName || !showCreateOption) return;
+  const handleCreate = async (name: string) => {
+    const title = name.trim();
+    if (!title) return;
     setCreating(true);
     setError(null);
     try {
       const response = await fetch('/api/platforms/lets-church/speakers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: createName }),
+        body: JSON.stringify({ name: title }),
       });
       const payload = (await response.json().catch(() => ({}))) as ApiResponse<LetsChurchSpeakerOption> & {
         message?: string;
@@ -113,6 +114,14 @@ export function LetsChurchSpeakerCombobox({
       setError(err instanceof Error ? err.message : 'Failed to create speaker');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (canCreate) {
+      void handleCreate(trimmedQuery);
     }
   };
 
@@ -145,6 +154,7 @@ export function LetsChurchSpeakerCombobox({
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
             placeholder="Search or create…"
             className="mb-2"
             aria-label="Search or create speakers"
@@ -157,13 +167,17 @@ export function LetsChurchSpeakerCombobox({
             </p>
           ) : null}
           <div id={listboxId} role="listbox" className="max-h-56 space-y-1 overflow-y-auto">
-            {loading ? (
+            {loading || creating ? (
               <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading…
+                {creating ? 'Creating…' : 'Loading…'}
               </div>
-            ) : speakers.length === 0 && !showCreateOption ? (
-              <p className="px-2 py-3 text-sm text-muted-foreground">No speakers found.</p>
+            ) : speakers.length === 0 ? (
+              <p className="px-2 py-3 text-sm text-muted-foreground">
+                {canCreate
+                  ? `No match. Press Enter to create “${trimmedQuery}”.`
+                  : 'No speakers found.'}
+              </p>
             ) : (
               speakers.map((speaker) => (
                 <button
@@ -185,18 +199,6 @@ export function LetsChurchSpeakerCombobox({
                 </button>
               ))
             )}
-            {showCreateOption ? (
-              <button
-                type="button"
-                role="option"
-                aria-selected={false}
-                disabled={creating}
-                onClick={() => void handleCreate()}
-                className="mt-1 flex w-full rounded-md border border-border px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-60"
-              >
-                {creating ? 'Creating…' : `Create “${createName}”`}
-              </button>
-            ) : null}
           </div>
         </PopoverContent>
       </Popover>

@@ -286,6 +286,16 @@ describe('PATCH /api/drafts/[id]', () => {
       expect(updateDraft).toHaveBeenCalledWith(DRAFT_ID, { recordedDate: '2026-06-08' });
     });
 
+    it('accepts null seriesName as an explicit clear', async () => {
+      vi.mocked(updateDraft).mockResolvedValueOnce({ ...baseDraft, seriesName: undefined });
+      const res = await PATCH(
+        makeRequest('PATCH', { seriesName: null }, { [SESSION_COOKIE]: 'tok' }),
+        makeParams()
+      );
+      expect(res.status).toBe(200);
+      expect(updateDraft).toHaveBeenCalledWith(DRAFT_ID, { seriesName: null });
+    });
+
     it('accepts an empty shared title and delegates resolution to updateDraft', async () => {
       vi.mocked(getAuthenticatedUserId).mockResolvedValueOnce('user-123');
       vi.mocked(getDraftById).mockResolvedValueOnce(baseDraft);

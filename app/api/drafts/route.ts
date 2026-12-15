@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
     labels,
     recordedDate,
     speakerName,
+    seriesName,
     minimal,
     backupNaming,
   } = body as Record<string, unknown>;
@@ -219,6 +220,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(errRes, { status: 400 });
   }
 
+  if (
+    seriesName !== undefined &&
+    seriesName !== null &&
+    typeof seriesName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'seriesName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   const resolvedTitle = resolveDraftTitleForStorage({
     title: trimmedTitle,
     targets: targetsParse.value,
@@ -251,6 +265,11 @@ export async function POST(req: NextRequest) {
         ? { speakerName: null }
         : typeof speakerName === 'string'
           ? { speakerName }
+          : {}),
+      ...(seriesName === null
+        ? { seriesName: null }
+        : typeof seriesName === 'string'
+          ? { seriesName }
           : {}),
       labels: labelsParse.value,
       ...(isPlatformUploadVisibility(visibility) ? { visibility } : {}),

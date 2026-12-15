@@ -778,8 +778,8 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    expect(screen.getByLabelText(/^Playlist$/i)).toBeInTheDocument();
-    expect(document.getElementById('draft-youtube-playlist')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Playlist \/ Series$/i)).toBeInTheDocument();
+    expect(document.getElementById('edit-series')).toBeInTheDocument();
   });
 
   it('seeds unset YouTube fields from account defaults when the modal loads', async () => {
@@ -837,7 +837,7 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await userEvent.click(screen.getByLabelText(/^Playlist$/i));
+    await userEvent.click(screen.getByLabelText(/^Playlist \/ Series$/i));
     await waitFor(() => {
       expect(screen.getByRole('option', { name: 'Sunday Sermons' })).toBeInTheDocument();
     });
@@ -845,17 +845,18 @@ describe('DraftMetadataModal YouTube fields', () => {
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
+        seriesName: 'Sunday Sermons',
         platforms: expect.objectContaining({
           youtube: expect.objectContaining({
             playlistIds: ['PL1'],
-            playlistTitles: ['Sunday Sermons'],
+            playlistTitles: null,
           }),
         }),
       })
     );
   });
 
-  it('updates platforms.youtube.playlistTitles when creating a custom playlist name', async () => {
+  it('stores a custom playlist name on seriesName for create-on-upload', async () => {
     const onChange = vi.fn();
     render(
       <DraftMetadataModal
@@ -871,19 +872,20 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await userEvent.click(screen.getByLabelText(/^Playlist$/i));
+    await userEvent.click(screen.getByLabelText(/^Playlist \/ Series$/i));
     await waitFor(() => {
-      expect(screen.getByLabelText('Search playlists')).toBeInTheDocument();
+      expect(screen.getByLabelText('Search or create playlists')).toBeInTheDocument();
     });
-    await userEvent.type(screen.getByLabelText('Search playlists'), 'Youth Group');
-    await userEvent.click(screen.getByRole('option', { name: /Create .Youth Group./ }));
+    await userEvent.type(screen.getByLabelText('Search or create playlists'), 'Youth Group');
+    await userEvent.keyboard('{Enter}');
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
+        seriesName: 'Youth Group',
         platforms: expect.objectContaining({
           youtube: expect.objectContaining({
-            playlistIds: [],
-            playlistTitles: ['Youth Group'],
+            playlistIds: null,
+            playlistTitles: null,
           }),
         }),
       })

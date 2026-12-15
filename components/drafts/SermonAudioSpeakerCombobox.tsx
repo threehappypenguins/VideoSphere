@@ -76,7 +76,6 @@ export function SermonAudioSpeakerCombobox({
 }: SermonAudioSpeakerComboboxProps) {
   const listboxId = useId();
   const optionIdPrefix = useId();
-  const customOptionId = `${optionIdPrefix}-custom`;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const panelQueryRef = useRef('');
   const speakerNameRef = useRef(speakerName);
@@ -174,7 +173,7 @@ export function SermonAudioSpeakerCombobox({
     hasTypedSinceOpen && trimmedQuery.length >= SERMON_AUDIO_SPEAKER_SEARCH_MIN_LENGTH;
   const visibleSpeakers = isSearching ? searchResults : recentSpeakers;
   const trimmedSpeakerName = speakerName.trim();
-  const showCustomNameOption =
+  const canCreateCustomName =
     trimmedQuery !== '' &&
     !visibleSpeakers.some(
       (speaker) => speaker.displayName.toLowerCase() === trimmedQuery.toLowerCase()
@@ -191,9 +190,6 @@ export function SermonAudioSpeakerCombobox({
       const speaker = visibleSpeakers[highlightedIndex];
       return speaker ? getSpeakerOptionId(speaker) : undefined;
     }
-    if (showCustomNameOption && highlightedIndex === visibleSpeakers.length) {
-      return customOptionId;
-    }
     return undefined;
   })();
 
@@ -202,8 +198,8 @@ export function SermonAudioSpeakerCombobox({
       setHighlightedIndex(-1);
       return;
     }
-    setHighlightedIndex(visibleSpeakers.length > 0 ? 0 : showCustomNameOption ? 0 : -1);
-  }, [open, showCustomNameOption, visibleSpeakers]);
+    setHighlightedIndex(visibleSpeakers.length > 0 ? 0 : -1);
+  }, [open, visibleSpeakers]);
 
   const commitPanelQuery = () => {
     const nextName = panelQueryRef.current.trim();
@@ -250,7 +246,7 @@ export function SermonAudioSpeakerCombobox({
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    const optionCount = visibleSpeakers.length + (showCustomNameOption ? 1 : 0);
+    const optionCount = visibleSpeakers.length;
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -266,17 +262,14 @@ export function SermonAudioSpeakerCombobox({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
+      // Prefer committing a typed new name over the highlighted recent/search row.
+      if (canCreateCustomName) {
+        selectCustomName(trimmedQuery);
+        return;
+      }
       if (highlightedIndex >= 0 && highlightedIndex < visibleSpeakers.length) {
         const speaker = visibleSpeakers[highlightedIndex];
         if (speaker) selectSpeaker(speaker);
-        return;
-      }
-      if (showCustomNameOption && highlightedIndex === visibleSpeakers.length) {
-        selectCustomName(trimmedQuery);
-        return;
-      }
-      if (trimmedQuery !== '') {
-        selectCustomName(trimmedQuery);
       }
       return;
     }
@@ -354,17 +347,18 @@ export function SermonAudioSpeakerCombobox({
                   Searching speakers…
                 </div>
               ) : null}
-              {!searchLoading &&
-              isSearching &&
-              visibleSpeakers.length === 0 &&
-              !showCustomNameOption ? (
-                <p className="px-3 py-3 text-sm text-muted-foreground">No speakers found.</p>
+              {!searchLoading && isSearching && visibleSpeakers.length === 0 ? (
+                <p className="px-3 py-3 text-sm text-muted-foreground">
+                  {canCreateCustomName
+                    ? `No match. Press Enter to use “${trimmedQuery}”.`
+                    : 'No speakers found.'}
+                </p>
               ) : null}
               {!searchLoading && !isSearching && recentLoaded && visibleSpeakers.length === 0 ? (
                 <p className="px-3 py-3 text-sm text-muted-foreground">
                   {recentFailed
-                    ? 'Recent speakers unavailable. Search or create a speaker below.'
-                    : 'No recent speakers yet. Search or create a speaker below.'}
+                    ? 'Recent speakers unavailable. Type a name and press Enter to use it.'
+                    : 'No recent speakers yet. Type a name and press Enter to use it.'}
                 </p>
               ) : null}
               {!searchLoading &&
@@ -399,25 +393,6 @@ export function SermonAudioSpeakerCombobox({
                   {speaker.displayName}
                 </button>
               ))}
-              {showCustomNameOption ? (
-                <button
-                  id={customOptionId}
-                  type="button"
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={false}
-                  className={cn(
-                    'flex w-full border-t border-border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground',
-                    highlightedIndex === visibleSpeakers.length &&
-                      'bg-accent text-accent-foreground'
-                  )}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => selectCustomName(trimmedQuery)}
-                  onMouseEnter={() => setHighlightedIndex(visibleSpeakers.length)}
-                >
-                  Create &ldquo;{trimmedQuery}&rdquo;
-                </button>
-              ) : null}
             </div>
           </div>
         </PopoverContent>

@@ -74,6 +74,13 @@ describe('parseRecordedDateFromRequestBody', () => {
     });
   });
 
+  it('treats omitted (undefined) as unset, not a clear', () => {
+    expect(parseRecordedDateFromRequestBody(undefined)).toEqual({
+      ok: true,
+      value: undefined,
+    });
+  });
+
   it('treats null and blank strings as clear', () => {
     expect(parseRecordedDateFromRequestBody(null)).toEqual({ ok: true, value: null });
     expect(parseRecordedDateFromRequestBody('')).toEqual({ ok: true, value: null });

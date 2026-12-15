@@ -32,6 +32,12 @@ import {
   type DraftDateOverridePlatform,
 } from '@/lib/draft-date';
 import {
+  DRAFT_SERIES_PLATFORM_ORDER,
+  buildDraftSeriesFieldHelperText,
+  platformUsesSharedSeries,
+  type DraftSeriesPlatform,
+} from '@/lib/draft-series';
+import {
   DRAFT_SPEAKER_PLATFORM_ORDER,
   platformUsesSharedSpeaker,
   type DraftSpeakerPlatform,
@@ -216,6 +222,11 @@ export interface DraftEditorValues {
    * Per-platform name overrides live on `platforms.*.speakerName`.
    */
   speakerName?: string;
+  /**
+   * Shared series / playlist display name for YouTube / SermonAudio / Let's Church.
+   * Per-platform overrides live on `playlistTitles` / `subtitle` / `seriesTitle`.
+   */
+  seriesName?: string;
   /** Organizational labels for grouping drafts in VideoSphere (not sent to platforms). */
   labels?: string[];
   visibility: Draft['visibility'];
@@ -770,6 +781,10 @@ export function DraftMetadataModal({
   const [uploadFieldErrors, setUploadFieldErrors] = useState<Set<DraftUploadFieldKey>>(new Set());
   /** Shared-speaker flow: LC match/create failure message (cleared on success). */
   const [sharedLetsChurchSpeakerError, setSharedLetsChurchSpeakerError] = useState<string | null>(
+    null
+  );
+  /** Shared-series flow: LC match/create failure message (cleared on success). */
+  const [sharedLetsChurchSeriesError, setSharedLetsChurchSeriesError] = useState<string | null>(
     null
   );
   const [sermonEventTypes, setSermonEventTypes] = useState<string[] | null>(null);
@@ -1781,6 +1796,11 @@ export function DraftMetadataModal({
     return DRAFT_SPEAKER_PLATFORM_ORDER.filter((platform) => value.targets.includes(platform));
   }, [value]);
 
+  const selectedSeriesPlatforms = useMemo(() => {
+    if (!value) return [] as DraftSeriesPlatform[];
+    return DRAFT_SERIES_PLATFORM_ORDER.filter((platform) => value.targets.includes(platform));
+  }, [value]);
+
   const usesSharedTitleGlobally = useMemo(() => {
     if (selectedTitleTargetPlatforms.length < 2) return true;
     return selectedTitleTargetPlatforms.every((platform) =>
@@ -1801,6 +1821,14 @@ export function DraftMetadataModal({
       platformUsesSharedSpeaker(value?.platforms[platform])
     );
   }, [selectedSpeakerPlatforms, value?.platforms]);
+
+  const usesSharedSeriesGlobally = useMemo(() => {
+    if (selectedSeriesPlatforms.length < 2) return true;
+    if (!value) return true;
+    return selectedSeriesPlatforms.every((platform) =>
+      platformUsesSharedSeries(platform, value.platforms)
+    );
+  }, [selectedSeriesPlatforms, value]);
 
   const usesSharedDescriptionGlobally = useMemo(() => {
     if (selectedOverridePlatforms.length < 2) return true;
@@ -1830,6 +1858,21 @@ export function DraftMetadataModal({
   const showSpeakerField = selectedSpeakerPlatforms.length > 0;
   const showSpeakerSharedCheckbox = selectedSpeakerPlatforms.length >= 2;
   const showPerPlatformSpeaker = showSpeakerSharedCheckbox && !usesSharedSpeakerGlobally;
+  const showSeriesField = selectedSeriesPlatforms.length > 0;
+  const showSeriesSharedCheckbox = selectedSeriesPlatforms.length >= 2;
+  const showPerPlatformSeries = showSeriesSharedCheckbox && !usesSharedSeriesGlobally;
+  const seriesFieldLabel = selectedSeriesPlatforms.includes('youtube')
+    ? 'Playlist / Series'
+    : 'Series';
+  const seriesFieldHelperText = buildDraftSeriesFieldHelperText(selectedSeriesPlatforms);
+  const sharedSeriesDriver: 'youtube' | 'sermon_audio' | 'lets_church' | null =
+    selectedSeriesPlatforms.includes('youtube')
+      ? 'youtube'
+      : selectedSeriesPlatforms.includes('sermon_audio')
+        ? 'sermon_audio'
+        : selectedSeriesPlatforms.includes('lets_church')
+          ? 'lets_church'
+          : null;
   const showTitleSharedCheckbox = selectedTitleTargetPlatforms.length >= 2;
   const showPerPlatformTitle = showTitleSharedCheckbox && !usesSharedTitleGlobally;
   const showPerPlatformDescription =
@@ -2339,6 +2382,346 @@ export function DraftMetadataModal({
     onChange({
       ...value,
       speakerName: trimmedName === '' ? undefined : trimmedName,
+      platforms: nextPlatforms,
+    });
+  };
+
+  /**
+   * Finds a Let's Church channel series by exact title.
+   * @param title - Series title from the shared picker.
+   * @returns Matching LC series, or `null` when none / request fails.
+   */
+  const findLetsChurchSeriesByTitle = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/series', { cache: 'no-store' });
+      if (!response.ok) return null;
+      const payload = (await response.json()) as ApiResponse<
+        Array<{ id: string; title: string }>
+      >;
+      const rows = Array.isArray(payload.data) ? payload.data : [];
+      const needle = trimmed.toLowerCase();
+      return rows.find((row) => row.title.trim().toLowerCase() === needle) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Creates a Let's Church channel series.
+   * @param title - Display title to create.
+   * @returns Created series, or `null` when the request fails.
+   */
+  const createLetsChurchSeries = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/series', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as ApiResponse<{
+        id: string;
+        title: string;
+      }> & { message?: string };
+      if (!response.ok || !payload.data?.id) return null;
+      return { id: payload.data.id, title: payload.data.title || trimmed };
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Resolves a Let's Church series by title, creating one when missing.
+   * @param title - Shared series display name.
+   * @returns Existing or newly created series, or `null` on failure.
+   */
+  const resolveLetsChurchSeriesByTitle = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const matched = await findLetsChurchSeriesByTitle(title);
+    if (matched) return matched;
+    return createLetsChurchSeries(title);
+  };
+
+  /**
+   * Best-effort SermonAudio series match by exact title (search, then recent).
+   * @param title - Series title from the shared picker.
+   * @returns Matching SA series option, or `null` when none / request fails.
+   */
+  const findSermonAudioSeriesByTitle = async (
+    title: string
+  ): Promise<{ seriesID: number; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    const needle = trimmed.toLowerCase();
+    const matchIn = (rows: Array<{ seriesID: number; title: string }>) =>
+      rows.find((row) => row.title.trim().toLowerCase() === needle) ?? null;
+    try {
+      const searchRes = await fetch(
+        `/api/platforms/sermon-audio/series/search?q=${encodeURIComponent(trimmed)}`,
+        { cache: 'no-store' }
+      );
+      if (searchRes.ok) {
+        const payload = (await searchRes.json()) as ApiResponse<
+          Array<{ seriesID: number; title: string }>
+        >;
+        const matched = matchIn(Array.isArray(payload.data) ? payload.data : []);
+        if (matched) return matched;
+      }
+      const recentRes = await fetch('/api/platforms/sermon-audio/series/recent', {
+        cache: 'no-store',
+      });
+      if (!recentRes.ok) return null;
+      const recentPayload = (await recentRes.json()) as ApiResponse<
+        Array<{ seriesID: number; title: string }>
+      >;
+      return matchIn(Array.isArray(recentPayload.data) ? recentPayload.data : []);
+    } catch {
+      return null;
+    }
+  };
+
+  const setUseSharedSeries = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextSeriesName = value.seriesName ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_SERIES_PLATFORM_ORDER) {
+        if (!selectedSeriesPlatforms.includes(platform)) continue;
+        if (platform === 'youtube') {
+          const title = nextPlatforms.youtube?.playlistTitles?.find(
+            (t) => typeof t === 'string' && t.trim() !== ''
+          );
+          if (title) {
+            nextSeriesName = title;
+            break;
+          }
+        } else if (platform === 'sermon_audio') {
+          const override = nextPlatforms.sermon_audio?.subtitle;
+          if (override !== undefined && override !== null) {
+            nextSeriesName = override;
+            break;
+          }
+        } else {
+          const override = nextPlatforms.lets_church?.seriesTitle;
+          if (override !== undefined && override !== null) {
+            nextSeriesName = override;
+            break;
+          }
+        }
+      }
+    }
+
+    for (const platform of selectedSeriesPlatforms) {
+      if (platform === 'youtube') {
+        nextPlatforms = {
+          ...nextPlatforms,
+          youtube: useShared
+            ? { ...nextPlatforms.youtube, playlistTitles: null }
+            : {
+                ...nextPlatforms.youtube,
+                playlistTitles: value.seriesName?.trim() ? [value.seriesName.trim()] : [],
+              },
+        };
+      } else if (platform === 'sermon_audio') {
+        nextPlatforms = {
+          ...nextPlatforms,
+          sermon_audio: useShared
+            ? { ...nextPlatforms.sermon_audio, subtitle: null }
+            : { ...nextPlatforms.sermon_audio, subtitle: value.seriesName ?? '' },
+        };
+      } else {
+        nextPlatforms = {
+          ...nextPlatforms,
+          lets_church: useShared
+            ? { ...nextPlatforms.lets_church, seriesTitle: null }
+            : { ...nextPlatforms.lets_church, seriesTitle: value.seriesName ?? '' },
+        };
+      }
+    }
+
+    const trimmed = nextSeriesName.trim();
+    setSharedLetsChurchSeriesError(null);
+
+    if (!(useShared && trimmed && value.targets.includes('lets_church'))) {
+      onChange({
+        ...value,
+        seriesName: trimmed === '' ? undefined : trimmed,
+        platforms: nextPlatforms,
+      });
+      return;
+    }
+
+    void (async () => {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmed);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      onChange({
+        ...value,
+        seriesName: trimmed,
+        platforms: {
+          ...nextPlatforms,
+          lets_church: {
+            ...nextPlatforms.lets_church,
+            seriesTitle: null,
+            seriesId: resolved?.id,
+          },
+        },
+      });
+    })();
+  };
+
+  /**
+   * Applies a shared series selection from the YouTube playlist picker.
+   * @param next - Playlist id and/or title from the combobox.
+   */
+  const applySharedSeriesFromYouTube = async (next: {
+    playlistId?: string;
+    playlistTitle?: string;
+  }) => {
+    if (!value) return;
+    setSharedLetsChurchSeriesError(null);
+
+    const trimmedName = (next.playlistTitle ?? '').trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      youtube: {
+        ...value.platforms.youtube,
+        playlistTitles: null,
+        playlistIds: next.playlistId ? [next.playlistId] : null,
+      },
+    };
+
+    if (trimmedName && value.targets.includes('sermon_audio')) {
+      const matched = await findSermonAudioSeriesByTitle(trimmedName);
+      nextPlatforms = {
+        ...nextPlatforms,
+        sermon_audio: {
+          ...value.platforms.sermon_audio,
+          subtitle: null,
+          seriesID: matched?.seriesID ?? null,
+        },
+      };
+    } else if (value.targets.includes('sermon_audio')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        sermon_audio: {
+          ...value.platforms.sermon_audio,
+          subtitle: null,
+          seriesID: null,
+        },
+      };
+    }
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      seriesName: trimmedName === '' ? undefined : trimmedName,
+      platforms: nextPlatforms,
+    });
+  };
+
+  /**
+   * Applies a shared series selection from the SermonAudio series picker.
+   * @param next - Series title and optional SA series id.
+   */
+  const applySharedSeriesFromSermonAudio = async (next: {
+    subtitle: string;
+    seriesID?: number;
+  }) => {
+    if (!value) return;
+    setSharedLetsChurchSeriesError(null);
+
+    const trimmedName = next.subtitle.trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      sermon_audio: {
+        ...value.platforms.sermon_audio,
+        subtitle: null,
+        seriesID: next.seriesID ?? null,
+      },
+    };
+
+    if (value.targets.includes('youtube')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        youtube: {
+          ...value.platforms.youtube,
+          // Shared mode: name lives on root `seriesName`; upload creates from title when no id.
+          playlistTitles: null,
+          playlistIds: null,
+        },
+      };
+    }
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      seriesName: trimmedName === '' ? undefined : trimmedName,
       platforms: nextPlatforms,
     });
   };
@@ -4202,23 +4585,6 @@ export function DraftMetadataModal({
 
   const youtubePlatformFieldsSection = (
     <>
-      <div>
-        <label htmlFor="draft-youtube-playlist" className="text-sm font-medium text-foreground">
-          Playlist
-        </label>
-        <YouTubePlaylistCombobox
-          id="draft-youtube-playlist"
-          playlistId={youtubePlaylistId}
-          playlistTitle={youtubePlaylistTitle}
-          onPlaylistChange={(next) => {
-            updateYouTubeFields({
-              playlistIds: next.playlistId ? [next.playlistId] : [],
-              playlistTitles: next.playlistTitle ? [next.playlistTitle] : [],
-            });
-          }}
-          className={fieldBorderClass('youtube.playlistIds')}
-        />
-      </div>
       <div className="space-y-2">
         <button
           type="button"
@@ -4798,20 +5164,6 @@ export function DraftMetadataModal({
         </p>
       </div>
       <div>
-        <label htmlFor="draft-sermon-audio-series" className="text-sm font-medium text-foreground">
-          Series
-        </label>
-        <SermonAudioSeriesCombobox
-          id="draft-sermon-audio-series"
-          seriesTitle={sermonAudioFields?.subtitle ?? ''}
-          seriesID={sermonAudioFields?.seriesID}
-          onSeriesChange={(next) => {
-            updateSermonAudioFields(next);
-          }}
-          className={fieldBorderClass('sermon_audio.subtitle')}
-        />
-      </div>
-      <div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <label
             htmlFor="draft-sermon-audio-bible-text"
@@ -4950,23 +5302,6 @@ export function DraftMetadataModal({
 
   const letsChurchPlatformFieldsSection = (
     <>
-      <div>
-        <label htmlFor="draft-lets-church-series" className="text-sm font-medium text-foreground">
-          Series
-        </label>
-        <LetsChurchSeriesCombobox
-          id="draft-lets-church-series"
-          seriesTitle={letsChurchFields?.seriesTitle ?? ''}
-          seriesId={letsChurchFields?.seriesId}
-          onSeriesChange={(next) =>
-            updateLetsChurchFields({
-              seriesId: next?.seriesId,
-              seriesTitle: next?.seriesTitle,
-            })
-          }
-          className={fieldBorderClass('lets_church.seriesId')}
-        />
-      </div>
       <div>
         <label htmlFor="draft-lets-church-license" className="text-sm font-medium text-foreground">
           License
@@ -6242,6 +6577,200 @@ export function DraftMetadataModal({
                               : '. Each tag must be at least 2 characters for YouTube'
                           }.`}
                   </p>
+                </div>
+              ) : null}
+              {showSeriesField ? (
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label htmlFor="edit-series" className="text-sm font-medium text-foreground">
+                      {seriesFieldLabel}
+                    </label>
+                    {showSeriesSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedSeriesGlobally}
+                        onChange={setUseSharedSeries}
+                        hint="When checked, YouTube, SermonAudio, and Let's Church share one series/playlist name (YouTube drives when selected, otherwise SermonAudio). Uncheck to pick each platform separately."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformSeries ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedSeriesPlatforms.includes('youtube') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-youtube"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="youtube" />
+                          </label>
+                          <YouTubePlaylistCombobox
+                            id="edit-series-youtube"
+                            playlistId={youtubePlaylistId}
+                            playlistTitle={
+                              youtubePlaylistTitle || value.seriesName || undefined
+                            }
+                            hint=""
+                            onPlaylistChange={(next) => {
+                              updateYouTubeFields({
+                                playlistIds: next.playlistId ? [next.playlistId] : [],
+                                playlistTitles: next.playlistTitle ? [next.playlistTitle] : [],
+                              });
+                            }}
+                            className={fieldBorderClass('youtube.playlistIds')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSeriesPlatforms.includes('sermon_audio') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-sermon_audio"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="sermon_audio" />
+                          </label>
+                          <SermonAudioSeriesCombobox
+                            id="edit-series-sermon_audio"
+                            seriesTitle={
+                              sermonAudioFields?.subtitle ?? value.seriesName ?? ''
+                            }
+                            seriesID={sermonAudioFields?.seriesID ?? undefined}
+                            hint=""
+                            onSeriesChange={(next) => {
+                              updateSermonAudioFields({
+                                subtitle: next.subtitle,
+                                seriesID: next.seriesID ?? null,
+                              });
+                            }}
+                            className={fieldBorderClass('sermon_audio.subtitle')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSeriesPlatforms.includes('lets_church') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-lets_church"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="lets_church" />
+                          </label>
+                          <LetsChurchSeriesCombobox
+                            id="edit-series-lets_church"
+                            seriesTitle={
+                              letsChurchFields?.seriesTitle ?? value.seriesName ?? ''
+                            }
+                            seriesId={letsChurchFields?.seriesId ?? undefined}
+                            hint=""
+                            onSeriesChange={(next) =>
+                              updateLetsChurchFields({
+                                seriesId: next?.seriesId,
+                                seriesTitle: next?.seriesTitle ?? '',
+                              })
+                            }
+                            className={fieldBorderClass('lets_church.seriesId')}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : sharedSeriesDriver === 'lets_church' ? (
+                    <div className="mt-1">
+                      <LetsChurchSeriesCombobox
+                        id="edit-series"
+                        seriesTitle={letsChurchFields?.seriesTitle ?? value.seriesName ?? ''}
+                        seriesId={letsChurchFields?.seriesId ?? undefined}
+                        hint=""
+                        onSeriesChange={(next) => {
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next?.seriesTitle?.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              lets_church: {
+                                ...value.platforms.lets_church,
+                                seriesId: next?.seriesId,
+                                seriesTitle: null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('lets_church.seriesId')}
+                      />
+                    </div>
+                  ) : sharedSeriesDriver === 'sermon_audio' ? (
+                    <div className="mt-1">
+                      <SermonAudioSeriesCombobox
+                        id="edit-series"
+                        seriesTitle={value.seriesName ?? ''}
+                        seriesID={sermonAudioFields?.seriesID ?? undefined}
+                        hint=""
+                        onSeriesChange={(next) => {
+                          if (showSeriesSharedCheckbox) {
+                            void applySharedSeriesFromSermonAudio(next);
+                            return;
+                          }
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next.subtitle.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              sermon_audio: {
+                                ...value.platforms.sermon_audio,
+                                subtitle: null,
+                                seriesID: next.seriesID ?? null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('sermon_audio.subtitle')}
+                      />
+                      {sharedLetsChurchSeriesError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSeriesError}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="mt-1">
+                      <YouTubePlaylistCombobox
+                        id="edit-series"
+                        playlistId={youtubePlaylistId}
+                        playlistTitle={value.seriesName || youtubePlaylistTitle || undefined}
+                        hint=""
+                        onPlaylistChange={(next) => {
+                          if (showSeriesSharedCheckbox) {
+                            void applySharedSeriesFromYouTube(next);
+                            return;
+                          }
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next.playlistTitle?.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              youtube: {
+                                ...value.platforms.youtube,
+                                playlistTitles: null,
+                                playlistIds: next.playlistId ? [next.playlistId] : null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('youtube.playlistIds')}
+                      />
+                      {sharedLetsChurchSeriesError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSeriesError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                  {seriesFieldHelperText ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{seriesFieldHelperText}</p>
+                  ) : null}
                 </div>
               ) : null}
               {showSpeakerField ? (

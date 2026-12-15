@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,11 +19,17 @@ interface LetsChurchSeriesComboboxProps {
   seriesId?: string;
   seriesTitle: string;
   onSeriesChange: (value: LetsChurchSeriesValue | null) => void;
+  /**
+   * Optional helper under the picker. Pass `''` to hide (e.g. when the parent
+   * shows one shared series helper for all platforms).
+   */
+  hint?: string;
   className?: string;
 }
 
 /**
- * Let's Church series picker with list/create.
+ * Let's Church series picker with search. Type a new name and press Enter to create
+ * the series on Let's Church immediately.
  * @param props - Picker configuration and callbacks.
  * @returns Series picker UI.
  */
@@ -32,6 +38,7 @@ export function LetsChurchSeriesCombobox({
   seriesId,
   seriesTitle,
   onSeriesChange,
+  hint = "Optional. Search or create a series. New names are created on Let's Church right away.",
   className,
 }: LetsChurchSeriesComboboxProps) {
   const listboxId = useId();
@@ -77,8 +84,15 @@ export function LetsChurchSeriesCombobox({
     };
   }, [open, query]);
 
-  const handleCreate = async () => {
-    const title = query.trim() || seriesTitle.trim();
+  const trimmedQuery = query.trim();
+  const canCreate =
+    !loading &&
+    !creating &&
+    trimmedQuery !== '' &&
+    !series.some((item) => item.title.trim().toLowerCase() === trimmedQuery.toLowerCase());
+
+  const handleCreate = async (name: string) => {
+    const title = name.trim();
     if (!title) return;
     setCreating(true);
     setError(null);
@@ -104,95 +118,105 @@ export function LetsChurchSeriesCombobox({
     }
   };
 
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (canCreate) {
+      void handleCreate(trimmedQuery);
+    }
+  };
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          className={cn(
-            className,
-            // `!flex` + absolute chevron: fieldBorderClass includes `block`, which otherwise
-            // stacks the icon under the label (especially in multi-platform cards).
-            'relative !flex h-10 w-full items-center text-left',
-            !seriesTitle.trim() && 'text-muted-foreground'
-          )}
-        >
-          <span className="min-w-0 flex-1 truncate pr-6 text-left">
-            {seriesTitle.trim() || 'No series'}
-          </span>
-          <ChevronDown
-            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50"
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-2" align="start">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search or create…"
-          className="mb-2"
-          aria-controls={listboxId}
-        />
-        {error ? (
-          <p className="mb-2 text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div id={listboxId} role="listbox" className="max-h-56 space-y-1 overflow-y-auto">
+    <div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
           <button
+            id={id}
             type="button"
-            role="option"
-            aria-selected={!seriesId}
             className={cn(
-              'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-              !seriesId && 'bg-muted'
+              className,
+              // `!flex` + absolute chevron: fieldBorderClass includes `block`, which otherwise
+              // stacks the icon under the label (especially in multi-platform cards).
+              'relative !flex h-10 w-full items-center text-left',
+              !seriesTitle.trim() && 'text-muted-foreground'
             )}
-            onClick={() => {
-              onSeriesChange(null);
-              setOpen(false);
-              setQuery('');
-            }}
           >
-            No series
+            <span className="min-w-0 flex-1 truncate pr-6 text-left">
+              {seriesTitle.trim() || 'No series'}
+            </span>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-50"
+              aria-hidden
+            />
           </button>
-          {loading ? (
-            <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading…
-            </div>
-          ) : (
-            series.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={item.id === seriesId}
-                className={cn(
-                  'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
-                  item.id === seriesId && 'bg-muted'
-                )}
-                onClick={() => {
-                  onSeriesChange({ seriesId: item.id, seriesTitle: item.title });
-                  setOpen(false);
-                  setQuery('');
-                }}
-              >
-                {item.title}
-              </button>
-            ))
-          )}
-        </div>
-        <button
-          type="button"
-          disabled={creating || !(query.trim() || seriesTitle.trim())}
-          onClick={() => void handleCreate()}
-          className="mt-2 w-full rounded-md border border-border px-2 py-1.5 text-sm hover:bg-muted disabled:opacity-60"
-        >
-          {creating ? 'Creating…' : `Create “${(query.trim() || seriesTitle.trim()) || 'series'}”`}
-        </button>
-      </PopoverContent>
-    </Popover>
+        </PopoverTrigger>
+        <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-2" align="start">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+            placeholder="Search or create…"
+            className="mb-2"
+            aria-label="Search or create series"
+            aria-controls={listboxId}
+          />
+          {error ? (
+            <p className="mb-2 text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div id={listboxId} role="listbox" className="max-h-56 space-y-1 overflow-y-auto">
+            <button
+              type="button"
+              role="option"
+              aria-selected={!seriesId}
+              className={cn(
+                'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                !seriesId && 'bg-muted'
+              )}
+              onClick={() => {
+                onSeriesChange(null);
+                setOpen(false);
+                setQuery('');
+              }}
+            >
+              No series
+            </button>
+            {loading || creating ? (
+              <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {creating ? 'Creating…' : 'Loading…'}
+              </div>
+            ) : (
+              series.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={item.id === seriesId}
+                  className={cn(
+                    'flex w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted',
+                    item.id === seriesId && 'bg-muted'
+                  )}
+                  onClick={() => {
+                    onSeriesChange({ seriesId: item.id, seriesTitle: item.title });
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                >
+                  {item.title}
+                </button>
+              ))
+            )}
+            {!loading && !creating && series.length === 0 && canCreate ? (
+              <p className="px-2 py-2 text-sm text-muted-foreground">
+                No match. Press Enter to create &ldquo;{trimmedQuery}&rdquo;.
+              </p>
+            ) : null}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }

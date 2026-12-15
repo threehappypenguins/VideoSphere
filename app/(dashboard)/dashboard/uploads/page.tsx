@@ -58,6 +58,7 @@ function createEditorValues(draft: Draft): DraftEditorValues {
     tags: draft.tags,
     ...(draft.recordedDate ? { recordedDate: draft.recordedDate } : {}),
     ...(draft.speakerName ? { speakerName: draft.speakerName } : {}),
+    ...(draft.seriesName ? { seriesName: draft.seriesName } : {}),
     labels: draft.labels ?? [],
     visibility: draft.visibility,
     targets: [...draft.targets],
@@ -317,6 +318,7 @@ export default function UploadsPage() {
             tags: draft.tags,
             ...(draft.recordedDate ? { recordedDate: draft.recordedDate } : {}),
             ...(draft.speakerName ? { speakerName: draft.speakerName } : {}),
+            ...(draft.seriesName ? { seriesName: draft.seriesName } : {}),
             labels: draft.labels,
             targets: draft.targets,
             visibility: draft.visibility,
@@ -364,6 +366,9 @@ export default function UploadsPage() {
               : null,
             speakerName: editingDraft.speakerName?.trim()
               ? editingDraft.speakerName.trim()
+              : null,
+            seriesName: editingDraft.seriesName?.trim()
+              ? editingDraft.seriesName.trim()
               : null,
             labels: editingDraft.labels,
             visibility: editingDraft.visibility,
@@ -424,6 +429,9 @@ export default function UploadsPage() {
               : null,
             speakerName: creatingDraft.speakerName?.trim()
               ? creatingDraft.speakerName.trim()
+              : null,
+            seriesName: creatingDraft.seriesName?.trim()
+              ? creatingDraft.seriesName.trim()
               : null,
             labels: creatingDraft.labels,
             visibility: creatingDraft.visibility,

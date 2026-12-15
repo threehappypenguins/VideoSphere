@@ -278,14 +278,20 @@ export interface YouTubeDraftFields extends PerPlatformOverrides, PerPlatformDat
   /**
    * After upload, append the video via `playlistItems.insert` (one call per id).
    * Values are playlist **ids** from `playlist?list=…` in the URL.
+   * - `null` — PATCH/editor clear sentinel; merge removes stored ids so upload can
+   *   create/resolve from {@link playlistTitles} or shared {@link Draft.seriesName}.
    */
-  playlistIds?: string[];
+  playlistIds?: string[] | null;
   /**
    * Playlist **titles** (`snippet.title`). Same key as [porjo/youtubeuploader](https://github.com/porjo/youtubeuploader) `-metaJSON`.
    * The server uses `playlists.list` (`mine=true`, paginated), then `playlists.insert` if no case-insensitive
    * title match, then `playlistItems.insert`. Duplicate titles in this array are deduped case-insensitively (first wins).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty array — platform-specific playlist title override(s).
+   * - `[]` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
    */
-  playlistTitles?: string[];
+  playlistTitles?: string[] | null;
   /**
    * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
    * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
@@ -437,10 +443,22 @@ export interface SermonAudioDraftFields
   preachDate?: string;
   /** Event type from `GET /v2/node/filter_options/sermon_event_types`. */
   eventType?: string;
-  /** Series or sub-heading label (SA `subtitle`; distinct from `displayTitle`). */
-  subtitle?: string;
-  /** SermonAudio series id when selected from SA series records. */
-  seriesID?: number;
+  /**
+   * Series or sub-heading label (SA `subtitle`; distinct from `displayTitle`).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty string — platform-specific series title (SA upload identity when no `seriesID`).
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  subtitle?: string | null;
+  /**
+   * SermonAudio series id when selected from SA series records.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Positive integer — use this id on upload (preferred over {@link subtitle}).
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so upload can
+   *   create/resolve from the effective series name.
+   */
+  seriesID?: number | null;
   /** Scripture reference text (SA `bibleText`). */
   bibleText?: string;
   /**
@@ -560,10 +578,19 @@ export interface LetsChurchDraftFields
    * Mutually exclusive with {@link publishedAt} in the editor; LC sets published date from this time.
    */
   scheduledPublishAt?: string;
-  /** Channel series id when linked to an existing LC series. */
-  seriesId?: string;
-  /** Series title for draft UI display only. */
-  seriesTitle?: string;
+  /**
+   * Channel series id when linked to an existing LC series.
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id.
+   */
+  seriesId?: string | null;
+  /**
+   * Per-platform series title override (also used for draft UI display).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty string — platform-specific series title.
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  seriesTitle?: string | null;
   /** Channel speaker id for primary-speaker attribution after transcriptReady. */
   speakerId?: string;
   /**
@@ -620,6 +647,12 @@ export interface Draft {
    * (`speakerID` / `speakerId`) stay local to each catalog.
    */
   speakerName?: string;
+  /**
+   * Shared series / playlist display name for YouTube, SermonAudio, and Let's Church.
+   * Per-platform name overrides live on platform fields (`playlistTitles` / `subtitle` /
+   * `seriesTitle`); platform ids stay local to each catalog.
+   */
+  seriesName?: string;
   /**
    * Organizational labels for finding and grouping drafts in VideoSphere.
    * Not sent to upload platforms; stored in `document`.

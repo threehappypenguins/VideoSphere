@@ -190,6 +190,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     labels,
     recordedDate,
     speakerName,
+    seriesName,
     backupNaming,
   } = body as Record<string, unknown>;
 
@@ -204,12 +205,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     labels === undefined &&
     recordedDate === undefined &&
     speakerName === undefined &&
+    seriesName === undefined &&
     backupNaming === undefined
   ) {
     const errRes: ApiError = {
       error: 'Bad Request',
       message:
-        'At least one field (title, description, visibility, targets, tags, labels, recordedDate, speakerName, platforms, backupNaming) must be provided',
+        'At least one field (title, description, visibility, targets, tags, labels, recordedDate, speakerName, seriesName, platforms, backupNaming) must be provided',
       statusCode: 400,
     };
     return NextResponse.json(errRes, { status: 400 });
@@ -346,6 +348,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json(errRes, { status: 400 });
   }
 
+  if (
+    seriesName !== undefined &&
+    seriesName !== null &&
+    typeof seriesName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'seriesName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   if (title !== undefined || targets !== undefined || platforms !== undefined) {
     const mergedPlatforms =
       platformsPatchParse?.ok === true
@@ -388,6 +403,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         ? { speakerName: null }
         : typeof speakerName === 'string'
           ? { speakerName }
+          : {}),
+      ...(seriesName === null
+        ? { seriesName: null }
+        : typeof seriesName === 'string'
+          ? { seriesName }
           : {}),
       ...(parsedLabels?.ok === true ? { labels: parsedLabels.value } : {}),
       ...(platformsPatchParse?.ok === true ? { platformsPatch: platformsPatchParse.value } : {}),

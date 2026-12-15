@@ -198,6 +198,21 @@ describe('POST /api/drafts', () => {
       );
     });
 
+    it('forwards seriesName: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], seriesName: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ seriesName: null })
+      );
+    });
+
     it('forwards a non-empty speakerName to createDraft', async () => {
       vi.mocked(createDraft).mockResolvedValueOnce({
         ...baseDraft,

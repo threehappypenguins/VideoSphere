@@ -669,6 +669,23 @@ describe('draft-upload-metadata', () => {
     expect(resolved.visibility).toBe('unlisted');
   });
 
+  it('resolveSharedRootsForStorage promotes first series override to seriesName', () => {
+    const resolved = resolveSharedRootsForStorage({
+      title: 'T',
+      description: '',
+      tags: [],
+      visibility: 'public',
+      seriesName: 'Stale series',
+      targets: ['youtube', 'sermon_audio'],
+      platforms: {
+        youtube: { playlistTitles: ['Advent'] },
+        sermon_audio: { subtitle: 'Romans' },
+      },
+    });
+
+    expect(resolved.seriesName).toBe('Advent');
+  });
+
   it('buildMetadataForPlatform keeps blank descriptionOverride instead of shared description', () => {
     const draft: Draft = {
       id: 'd1',
@@ -708,6 +725,37 @@ describe('draft-upload-metadata', () => {
     ).toEqual({
       sermon_audio: {
         speakerName: null,
+      },
+    });
+  });
+
+  it('mergeDraftPlatformsPatch clears youtube playlist ids/titles and SA seriesID with null', () => {
+    expect(
+      mergeDraftPlatformsPatch(
+        {
+          youtube: {
+            playlistIds: ['pl_1'],
+            playlistTitles: ['Advent'],
+          },
+          sermon_audio: {
+            seriesID: 9,
+            subtitle: null,
+          },
+        },
+        {
+          youtube: {
+            playlistIds: null,
+            playlistTitles: null,
+          },
+          sermon_audio: {
+            seriesID: null,
+          },
+        }
+      )
+    ).toEqual({
+      youtube: {},
+      sermon_audio: {
+        subtitle: null,
       },
     });
   });
@@ -1273,6 +1321,57 @@ describe('draft-upload-metadata', () => {
     const meta = buildMetadataForPlatform(draft, 'sermon_audio');
     expect(meta.speakerName).toBe('Rev. Shared');
     expect(meta.speakerID).toBe(77);
+  });
+
+  it('buildMetadataForPlatform youtube uses root seriesName when playlistTitles are cleared', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['youtube'],
+      title: 'Shared Title',
+      description: 'Shared Description',
+      tags: [],
+      seriesName: 'Advent Series',
+      visibility: 'public',
+      platforms: {
+        youtube: {
+          playlistTitles: null,
+          playlistIds: null,
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const meta = buildMetadataForPlatform(draft, 'youtube');
+    expect(meta.playlistTitles).toEqual(['Advent Series']);
+    expect(meta.playlistIds).toBeUndefined();
+  });
+
+  it('buildMetadataForPlatform sermon_audio uses root seriesName as subtitle when seriesID is cleared', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['sermon_audio'],
+      title: 'Shared Title',
+      description: 'Shared Description',
+      tags: [],
+      seriesName: 'Advent Series',
+      visibility: 'public',
+      platforms: {
+        sermon_audio: {
+          subtitle: null,
+          seriesID: null,
+          preachDate: '2026-06-01',
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const meta = buildMetadataForPlatform(draft, 'sermon_audio');
+    expect(meta.subtitle).toBe('Advent Series');
+    expect(meta.seriesID).toBeUndefined();
   });
 
   it('buildMetadataForPlatform sermon_audio omits null speakerID so speakerName can create on upload', () => {
