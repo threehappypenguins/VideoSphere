@@ -97,10 +97,11 @@ describe('reconcileLivestreamsFromYouTubeForUser', () => {
     );
   });
 
-  it('skips rows without a broadcast id or failed status', async () => {
+  it('skips rows without a broadcast id, failed status, or ended history', async () => {
     vi.mocked(listLivestreamsByUser).mockResolvedValue([
       makeLivestream({ id: 'draft', status: 'draft', youtubeBroadcastId: undefined }),
       makeLivestream({ id: 'failed', status: 'failed' }),
+      makeLivestream({ id: 'ended', status: 'ended', youtubeBroadcastId: 'broadcast-ended' }),
     ]);
 
     const updates = await reconcileLivestreamsFromYouTubeForUser(USER_ID);

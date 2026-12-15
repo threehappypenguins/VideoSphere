@@ -7,7 +7,8 @@ import type { ConnectedAccountPlatform, DraftPlatforms } from '@/types';
 
 /**
  * Platforms that may store `titleOverride`, in stable order for
- * {@link resolveDraftTitleForStorage} when the shared draft title is empty.
+ * {@link resolveDraftTitleForStorage} when per-platform titles are active.
+ * Publish targets first, then backup destinations.
  */
 export const DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER = [
   'youtube',
@@ -15,6 +16,9 @@ export const DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER = [
   'sermon_audio',
   'facebook',
   'lets_church',
+  'google_drive',
+  'sftp',
+  'smb',
 ] as const satisfies readonly ConnectedAccountPlatform[];
 
 /**
@@ -30,22 +34,40 @@ export interface ResolveDraftTitleInput {
 }
 
 /**
+ * Whether any selected title target has a stored `titleOverride` (including explicit `''`).
+ * @param input - Shared title inputs (targets + platforms).
+ * @returns `true` when per-platform titles are active for storage resolution.
+ */
+export function draftHasTitleOverrides(input: ResolveDraftTitleInput): boolean {
+  for (const platform of DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER) {
+    if (!input.targets.includes(platform)) continue;
+    const override = input.platforms[platform]?.titleOverride;
+    if (override !== undefined && override !== null) return true;
+  }
+  return false;
+}
+
+/**
  * Resolves the draft document root `title` for persistence and history labels.
- * When the shared title is empty, uses the first non-empty `titleOverride` among
- * selected targets in {@link DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER}.
+ * When any selected target has a `titleOverride`, uses the first non-empty override in
+ * {@link DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER} (or `''` if all blank). Otherwise uses the
+ * shared title.
  * @param input - Shared title, targets, and platform overrides.
  * @returns Trimmed title to store on the draft document root.
  */
 export function resolveDraftTitleForStorage(input: ResolveDraftTitleInput): string {
-  const shared = input.title.trim();
-  if (shared) return shared;
-
-  for (const platform of DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER) {
-    if (!input.targets.includes(platform)) continue;
-    const override = input.platforms[platform]?.titleOverride?.trim();
-    if (override) return override;
+  if (draftHasTitleOverrides(input)) {
+    for (const platform of DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER) {
+      if (!input.targets.includes(platform)) continue;
+      const override = input.platforms[platform]?.titleOverride;
+      if (override === undefined || override === null) continue;
+      const trimmed = override.trim();
+      if (trimmed) return trimmed;
+    }
+    return '';
   }
-  return '';
+
+  return input.title.trim();
 }
 
 /**

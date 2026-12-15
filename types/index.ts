@@ -143,26 +143,66 @@ export interface BackupFileNameSettings {
   genre?: string;
 }
 
+/**
+ * Optional per-platform calendar date override (`YYYY-MM-DD`).
+ * When set, distribution uses this instead of the document-root {@link Draft.recordedDate}.
+ *
+ * Semantics match title/description overrides:
+ * - Omitted/`undefined` — use the shared document-root `recordedDate`.
+ * - `''` — explicit per-platform empty value (do not fall back to shared).
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+ */
+export interface PerPlatformDateOverride {
+  /**
+   * Platform-specific calendar date (`YYYY-MM-DD`).
+   * Maps to YouTube `recordingDate`, SermonAudio `preachDate`, Let's Church `publishedAt`
+   * (Now mode), and backup `datePrefixDate` at upload time.
+   */
+  dateOverride?: string | null;
+}
+
 /** SFTP backup fields inside the draft `document.platforms` JSON. */
-export interface SftpDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface SftpDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /** SMB/CIFS backup fields inside the draft `document.platforms` JSON. */
-export interface SmbDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface SmbDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /** Google Drive backup fields inside the draft `document.platforms` JSON. */
-export interface GoogleDriveDraftFields extends Pick<PerPlatformCopyOverrides, 'titleOverride'> {}
+export interface GoogleDriveDraftFields
+  extends Pick<PerPlatformCopyOverrides, 'titleOverride'>, PerPlatformDateOverride {}
 
 /**
  * Optional per-platform overrides for shared draft copy (title, description, tags).
  * When set, distribution uses these values instead of the document-root fields for that platform.
+ *
+ * String override semantics (title/description):
+ * - Omitted/`undefined` — use the shared document-root field.
+ * - `''` — explicit per-platform empty value (do not fall back to shared).
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+ *
+ * Tags override semantics:
+ * - Omitted/`undefined` — use shared tags.
+ * - `string[]` (including `[]`) — per-platform tags.
+ * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
  */
 export interface PerPlatformCopyOverrides {
-  /** Platform-specific title; maps to each API's title field (e.g. SA `fullTitle`, YouTube `snippet.title`). */
-  titleOverride?: string;
-  /** Platform-specific description/body text. */
-  descriptionOverride?: string;
-  /** Platform-specific tags; mapped per API (e.g. YouTube `snippet.tags`, Vimeo `tags`). */
-  tagsOverride?: string[];
+  /**
+   * Platform-specific title; maps to each API's title field (e.g. SA `fullTitle`, YouTube `snippet.title`).
+   * @see PerPlatformCopyOverrides for `undefined` / `''` / `null` semantics.
+   */
+  titleOverride?: string | null;
+  /**
+   * Platform-specific description/body text.
+   * @see PerPlatformCopyOverrides for `undefined` / `''` / `null` semantics.
+   */
+  descriptionOverride?: string | null;
+  /**
+   * Platform-specific tags; mapped per API (e.g. YouTube `snippet.tags`, Vimeo `tags`).
+   * @see PerPlatformCopyOverrides for tags override semantics.
+   */
+  tagsOverride?: string[] | null;
 }
 
 /**
@@ -170,8 +210,13 @@ export interface PerPlatformCopyOverrides {
  * When set, distribution uses these values instead of the document-root fields for that platform.
  */
 export interface PerPlatformOverrides extends PerPlatformCopyOverrides {
-  /** Platform-specific privacy (YouTube and Vimeo only). */
-  visibilityOverride?: PlatformUploadVisibility;
+  /**
+   * Platform-specific privacy (YouTube, Vimeo, Let's Church).
+   * - Omitted/`undefined` — use shared visibility.
+   * - Visibility enum — per-platform value.
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  visibilityOverride?: PlatformUploadVisibility | null;
   /**
    * Platform-specific draft thumbnail R2 key when not using the shared draft thumbnail.
    * - Omitted/`undefined` — use the shared draft thumbnail.
@@ -210,7 +255,7 @@ export type PlatformUploadVisibility = 'public' | 'unlisted' | 'private';
  *
  * Field names align with YouTube Data API v3 `videos.insert` `snippet` / `status` where applicable.
  */
-export interface YouTubeDraftFields extends PerPlatformOverrides {
+export interface YouTubeDraftFields extends PerPlatformOverrides, PerPlatformDateOverride {
   /** YouTube Data API `snippet.categoryId` (numeric string, e.g. "22" = People & Blogs). */
   categoryId?: string;
   /** Maps to `status.selfDeclaredMadeForKids` on upload. */
@@ -233,17 +278,24 @@ export interface YouTubeDraftFields extends PerPlatformOverrides {
   /**
    * After upload, append the video via `playlistItems.insert` (one call per id).
    * Values are playlist **ids** from `playlist?list=…` in the URL.
+   * - `null` — PATCH/editor clear sentinel; merge removes stored ids so upload can
+   *   create/resolve from {@link playlistTitles} or shared {@link Draft.seriesName}.
    */
-  playlistIds?: string[];
+  playlistIds?: string[] | null;
   /**
    * Playlist **titles** (`snippet.title`). Same key as [porjo/youtubeuploader](https://github.com/porjo/youtubeuploader) `-metaJSON`.
    * The server uses `playlists.list` (`mine=true`, paginated), then `playlists.insert` if no case-insensitive
    * title match, then `playlistItems.insert`. Duplicate titles in this array are deduped case-insensitively (first wins).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty array — platform-specific playlist title override(s).
+   * - `[]` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
    */
-  playlistTitles?: string[];
+  playlistTitles?: string[] | null;
   /**
-   * Recording date sent to `recordingDetails.recordingDate` (RFC 3339 full-date, e.g. "2025-06-08").
-   * Omitted from upload unless explicitly set.
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Upload metadata still exposes `recordingDate` resolved from the shared date system.
    */
   recordingDate?: string;
   /**
@@ -362,26 +414,60 @@ export interface FacebookDraftFields
 export interface SermonAudioDraftFields
   extends
     PerPlatformCopyOverrides,
+    PerPlatformDateOverride,
     Pick<
       PerPlatformOverrides,
       'thumbnailR2KeyOverride' | 'thumbnailContentTypeOverride' | 'thumbnailPreviewUrlOverride'
     > {
-  /** SermonAudio speaker name. */
-  speakerName?: string;
-  /** SermonAudio speaker id when selected from SA speaker records. */
-  speakerID?: number;
-  /** Preach date (`YYYY-MM-DD`). */
+  /**
+   * Per-platform speaker display name override.
+   * - Omitted/`undefined` — use shared document-root {@link Draft.speakerName}.
+   * - Non-empty string — platform-specific name (SA upload identity when no `speakerID`).
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  speakerName?: string | null;
+  /**
+   * SermonAudio speaker id when selected from SA speaker records.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Positive integer — use this id on upload (preferred over {@link speakerName}).
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so upload can
+   *   create/resolve from the effective speaker name.
+   */
+  speakerID?: number | null;
+  /**
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Upload metadata still exposes `preachDate` resolved from the shared date system.
+   */
   preachDate?: string;
   /** Event type from `GET /v2/node/filter_options/sermon_event_types`. */
   eventType?: string;
-  /** Series or sub-heading label (SA `subtitle`; distinct from `displayTitle`). */
-  subtitle?: string;
-  /** SermonAudio series id when selected from SA series records. */
-  seriesID?: number;
+  /**
+   * Series or sub-heading label (SA `subtitle`; distinct from `displayTitle`).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty string — platform-specific series title (SA upload identity when no `seriesID`).
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  subtitle?: string | null;
+  /**
+   * SermonAudio series id when selected from SA series records.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Positive integer — use this id on upload (preferred over {@link subtitle}).
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so upload can
+   *   create/resolve from the effective series name.
+   */
+  seriesID?: number | null;
   /** Scripture reference text (SA `bibleText`). */
   bibleText?: string;
-  /** Short title when the full title is long (SA `displayTitle`; not the series name). */
-  displayTitle?: string;
+  /**
+   * Short title when the full title is long (SA `displayTitle`; not the series name).
+   * - Omitted/`undefined` — no short title stored (or not present on this patch).
+   * - Non-empty string — short title to send when full title exceeds 30 characters.
+   * - `''` / `null` — PATCH/editor clear sentinel; merge removes any stored short title.
+   */
+  displayTitle?: string | null;
   /** Language code from `GET /v2/node/languages` (SA `languageCode`; defaults to `en`). */
   languageCode?: string;
   /** When not explicitly false, publish automatically after SA video processing completes (defaults to on). */
@@ -465,6 +551,7 @@ export type LetsChurchLicense =
 export interface LetsChurchDraftFields
   extends
     Pick<PerPlatformCopyOverrides, 'titleOverride' | 'descriptionOverride'>,
+    PerPlatformDateOverride,
     Pick<
       PerPlatformOverrides,
       | 'visibilityOverride'
@@ -479,9 +566,10 @@ export interface LetsChurchDraftFields
   /** When true, downloads are enabled on the upload. */
   downloadsEnabled?: boolean;
   /**
-   * Display / sermon date (`publishedAt` on LC create).
-   * Used in draft UI "Publish → Now" mode. Stored as `YYYY-MM-DD`; converted to ISO at upload.
-   * Cleared when switching to Schedule mode. Platform-only in this release.
+   * @deprecated Prefer shared {@link Draft.recordedDate} / {@link PerPlatformDateOverride.dateOverride}.
+   * Legacy drafts may still store this; normalize migrates it into `dateOverride`.
+   * Used for Let's Church "Publish → Now" (`publishedAt` on create). Cleared in Schedule mode.
+   * Upload metadata still exposes `letsChurchPublishedAt` resolved from the shared date system.
    */
   publishedAt?: string;
   /**
@@ -490,14 +578,35 @@ export interface LetsChurchDraftFields
    * Mutually exclusive with {@link publishedAt} in the editor; LC sets published date from this time.
    */
   scheduledPublishAt?: string;
-  /** Channel series id when linked to an existing LC series. */
-  seriesId?: string;
-  /** Series title for draft UI display only. */
-  seriesTitle?: string;
-  /** Channel speaker id for primary-speaker attribution after transcriptReady. */
-  speakerId?: string;
-  /** Speaker display name for draft UI. */
-  speakerName?: string;
+  /**
+   * Channel series id when linked to an existing LC series.
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id.
+   */
+  seriesId?: string | null;
+  /**
+   * Per-platform series title override (also used for draft UI display).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.seriesName}.
+   * - Non-empty string — platform-specific series title.
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  seriesTitle?: string | null;
+  /**
+   * Channel speaker id for primary-speaker attribution after transcriptReady.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Non-empty string — use this channel speaker on upload / attribution.
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so shared-mode
+   *   rematch can resolve from the effective speaker name.
+   */
+  speakerId?: string | null;
+  /**
+   * Per-platform speaker display name override (UI only for Let's Church).
+   * - Omitted/`undefined` — use shared document-root {@link Draft.speakerName}.
+   * - Non-empty string — platform-specific display name.
+   * - `''` — explicit empty override (do not fall back to shared).
+   * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
+   */
+  speakerName?: string | null;
 }
 
 /**
@@ -531,6 +640,25 @@ export interface Draft {
   description: string;
   /** Shared tag list for every target platform; stored in `document`. */
   tags: string[];
+  /**
+   * Shared calendar / recording date (`YYYY-MM-DD`) for date-capable platforms.
+   * Overridable per platform via {@link PerPlatformDateOverride.dateOverride}.
+   * Maps to YouTube recording date, SermonAudio preach date, Let's Church published date
+   * (Now mode), and backup filename / year-folder date.
+   */
+  recordedDate?: string;
+  /**
+   * Shared speaker display name for SermonAudio and Let's Church.
+   * Per-platform name overrides live on `platforms.*.speakerName`; platform ids
+   * (`speakerID` / `speakerId`) stay local to each catalog.
+   */
+  speakerName?: string;
+  /**
+   * Shared series / playlist display name for YouTube, SermonAudio, and Let's Church.
+   * Per-platform name overrides live on platform fields (`playlistTitles` / `subtitle` /
+   * `seriesTitle`); platform ids stay local to each catalog.
+   */
+  seriesName?: string;
   /**
    * Organizational labels for finding and grouping drafts in VideoSphere.
    * Not sent to upload platforms; stored in `document`.

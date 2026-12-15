@@ -1,5 +1,8 @@
 import { buildLivestreamPatchFromYouTubeMetadata } from '@/lib/livestreams/pull-youtube-livestream-patch';
-import { livestreamNeedsYouTubePull } from '@/lib/livestreams/youtube-lifecycle';
+import {
+  livestreamNeedsLifecycleReconcile,
+  livestreamNeedsYouTubePull,
+} from '@/lib/livestreams/youtube-lifecycle';
 import { getYouTubeLiveBroadcastMetadata } from '@/lib/platforms/youtube-livestream-api';
 import { getConnectedAccountWithTokens } from '@/lib/repositories/connected-accounts';
 import {
@@ -81,8 +84,9 @@ export async function reconcileLivestreamFromYouTube(
 }
 
 /**
- * Pulls YouTube metadata and lifecycle for all linked livestreams belonging to a user.
- * Intended for list-page refresh — does not promote temp stream keys.
+ * Pulls YouTube metadata and lifecycle for active linked livestreams (scheduled/live only).
+ * Intended for list-page refresh — skips ended/draft/failed history so load time does not grow
+ * with every completed broadcast. Does not promote temp stream keys.
  * @param userId - Owner user id.
  * @returns Number of livestream rows updated.
  */
@@ -96,7 +100,9 @@ export async function reconcileLivestreamsFromYouTubeForUser(userId: string): Pr
   let updates = 0;
 
   for (const livestream of livestreams) {
-    if (!livestreamNeedsYouTubePull(livestream)) {
+    // List refresh only needs lifecycle for in-flight streams. Full metadata pulls for ended
+    // history made GET /api/livestreams O(n) YouTube calls and grew slower with every stream.
+    if (!livestreamNeedsLifecycleReconcile(livestream)) {
       continue;
     }
 

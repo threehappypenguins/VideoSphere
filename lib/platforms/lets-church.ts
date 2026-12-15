@@ -28,8 +28,21 @@ export {
 /** Far-future expiry for API-key connections (same pattern as SermonAudio). */
 export const LETS_CHURCH_TOKEN_EXPIRY = '9999-12-31T23:59:59.000Z';
 
-const TRANSCRIPT_POLL_INTERVAL_MS = 15_000;
-const TRANSCRIPT_POLL_MAX_ATTEMPTS = 240; // ~60 minutes
+/** Delay between Let's Church transcriptReady polls. */
+export const TRANSCRIPT_POLL_INTERVAL_MS = 15_000;
+
+/**
+ * Max transcriptReady poll attempts (~3 hours at {@link TRANSCRIPT_POLL_INTERVAL_MS}).
+ * Hour-long / multi-GB sermons often need well over 60 minutes of post-upload
+ * transcoding + transcription before `transcriptReady` flips true.
+ */
+export const TRANSCRIPT_POLL_MAX_ATTEMPTS = 720;
+
+export {
+  LETS_CHURCH_SPEAKER_ATTRIBUTION_FAILURE_PREFIX,
+  isLetsChurchSpeakerAttributionFailure,
+  stripLetsChurchSpeakerAttributionNote,
+} from '@/lib/platforms/lets-church-speaker-attribution';
 
 interface UploadToLetsChurchInput {
   videoStream: ReadableStream<Uint8Array>;

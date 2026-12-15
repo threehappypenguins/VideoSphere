@@ -10,11 +10,11 @@ const SERMONAUDIO_UI_PROCESSING_POLL_INTERVAL_MS = 30_000;
  * Client-only mirror of `SERMONAUDIO_PROCESSING_MAX_ATTEMPTS` in `lib/platforms/sermon-audio.ts`.
  * Duplicated here so this module stays browser-safe (sermon-audio imports R2 / Node streams).
  */
-const SERMONAUDIO_UI_PROCESSING_MAX_ATTEMPTS = 120;
+const SERMONAUDIO_UI_PROCESSING_MAX_ATTEMPTS = 360;
 
 /**
  * Stop UI polling for SermonAudio auto-publish after the server-side processing budget
- * (120 attempts × 30_000 ms poll interval ≈ 1 hour) plus a 15-minute buffer. Rows older than this with no status change are treated as
+ * (360 attempts × 30_000 ms poll interval ≈ 3 hours) plus a 15-minute buffer. Rows older than this with no status change are treated as
  * terminal so stuck historical jobs do not poll forever.
  */
 export const SERMONAUDIO_AUTO_PUBLISH_UI_STALE_MS =

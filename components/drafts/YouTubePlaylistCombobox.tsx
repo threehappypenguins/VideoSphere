@@ -33,6 +33,10 @@ interface YouTubePlaylistComboboxProps {
   playlistTitle?: string;
   /** Called when the playlist selection changes. */
   onPlaylistChange: (value: YouTubePlaylistValue) => void;
+  /**
+   * Optional helper under the picker. Defaults to YouTube-only create timing copy.
+   */
+  hint?: string;
   /** Additional classes for the trigger button. */
   className?: string;
 }
@@ -85,7 +89,14 @@ async function fetchRecentYouTubePlaylists(
 
 /**
  * YouTube playlist picker with client-side filtering and optional custom playlist creation.
+ * Create stores the title for upload-time playlist creation when no id is selected.
  * @param props - Picker configuration and callbacks.
+ * @param props.id - Trigger button id (label `htmlFor`).
+ * @param props.playlistId - Selected playlist id when chosen from the user's list.
+ * @param props.playlistTitle - Custom playlist title when creating by name.
+ * @param props.onPlaylistChange - Called when the playlist selection changes.
+ * @param props.hint - Optional helper under the picker; defaults to YT create-timing copy.
+ * @param props.className - Additional classes for the trigger button.
  * @returns Playlist picker UI.
  */
 export function YouTubePlaylistCombobox({
@@ -93,12 +104,12 @@ export function YouTubePlaylistCombobox({
   playlistId,
   playlistTitle,
   onPlaylistChange,
+  hint = 'Optional. Search or create a playlist. New names are created on YouTube when the video uploads.',
   className,
 }: YouTubePlaylistComboboxProps) {
   const listboxId = useId();
   const optionIdPrefix = useId();
   const noneOptionId = `${optionIdPrefix}-none`;
-  const createOptionId = `${optionIdPrefix}-create`;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [panelQuery, setPanelQuery] = useState('');
@@ -169,13 +180,13 @@ export function YouTubePlaylistCombobox({
     return playlists.filter((playlist) => playlist.title.toLowerCase().includes(needle));
   }, [playlists, trimmedQuery]);
 
-  const showCreateOption =
+  const canCreateCustomTitle =
     trimmedQuery !== '' &&
     !visiblePlaylists.some(
       (playlist) => playlist.title.toLowerCase() === trimmedQuery.toLowerCase()
     );
   const noneOptionOffset = 1;
-  const optionCount = noneOptionOffset + visiblePlaylists.length + (showCreateOption ? 1 : 0);
+  const optionCount = noneOptionOffset + visiblePlaylists.length;
 
   const getPlaylistOptionId = (playlist: YouTubePlaylistOption) =>
     `${optionIdPrefix}-playlist-${playlist.id}`;
@@ -187,9 +198,6 @@ export function YouTubePlaylistCombobox({
     if (playlistIndex >= 0 && playlistIndex < visiblePlaylists.length) {
       const playlist = visiblePlaylists[playlistIndex];
       return playlist ? getPlaylistOptionId(playlist) : undefined;
-    }
-    if (showCreateOption && highlightedIndex === optionCount - 1) {
-      return createOptionId;
     }
     return undefined;
   })();
@@ -205,21 +213,32 @@ export function YouTubePlaylistCombobox({
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       setPanelQuery('');
+    } else {
+      const nextTitle = panelQuery.trim();
+      const matchesExisting = playlists.some(
+        (playlist) => playlist.title.toLowerCase() === nextTitle.toLowerCase()
+      );
+      if (nextTitle !== '' && !matchesExisting) {
+        onPlaylistChange({ playlistTitle: nextTitle });
+      }
     }
     setOpen(nextOpen);
   };
 
   const clearPlaylist = () => {
+    setPanelQuery('');
     onPlaylistChange({});
     setOpen(false);
   };
 
   const selectPlaylist = (playlist: YouTubePlaylistOption) => {
+    setPanelQuery('');
     onPlaylistChange({ playlistId: playlist.id, playlistTitle: playlist.title });
     setOpen(false);
   };
 
   const selectCustomTitle = (title: string) => {
+    setPanelQuery('');
     onPlaylistChange({ playlistTitle: title });
     setOpen(false);
   };
@@ -233,10 +252,6 @@ export function YouTubePlaylistCombobox({
     if (playlistIndex >= 0 && playlistIndex < visiblePlaylists.length) {
       const playlist = visiblePlaylists[playlistIndex];
       if (playlist) selectPlaylist(playlist);
-      return;
-    }
-    if (showCreateOption && highlightedIndex === optionCount - 1) {
-      selectCustomTitle(trimmedQuery);
     }
   };
 
@@ -255,12 +270,13 @@ export function YouTubePlaylistCombobox({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (highlightedIndex >= 0) {
-        handleHighlightedSelection();
+      // Prefer committing a typed new title over the highlighted playlist row.
+      if (canCreateCustomTitle) {
+        selectCustomTitle(trimmedQuery);
         return;
       }
-      if (trimmedQuery !== '') {
-        selectCustomTitle(trimmedQuery);
+      if (highlightedIndex >= 0) {
+        handleHighlightedSelection();
       }
       return;
     }
@@ -317,9 +333,9 @@ export function YouTubePlaylistCombobox({
               value={panelQuery}
               onChange={(event) => setPanelQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search playlists"
+              placeholder="Search or create…"
               autoComplete="off"
-              aria-label="Search playlists"
+              aria-label="Search or create playlists"
               aria-activedescendant={highlightedOptionId}
               aria-autocomplete="list"
             />
@@ -336,11 +352,15 @@ export function YouTubePlaylistCombobox({
             ) : null}
             {!loading && loadFailed ? (
               <p className="px-3 py-3 text-sm text-muted-foreground">
-                Playlists unavailable. Enter a new playlist name below.
+                Playlists unavailable. Type a name and press Enter to use it.
               </p>
             ) : null}
-            {!loading && !loadFailed && visiblePlaylists.length === 0 && !showCreateOption ? (
-              <p className="px-3 py-3 text-sm text-muted-foreground">No playlists found.</p>
+            {!loading && !loadFailed && visiblePlaylists.length === 0 ? (
+              <p className="px-3 py-3 text-sm text-muted-foreground">
+                {canCreateCustomTitle
+                  ? `No match. Press Enter to use “${trimmedQuery}”.`
+                  : 'No playlists found.'}
+              </p>
             ) : null}
           </div>
           <div
@@ -386,30 +406,10 @@ export function YouTubePlaylistCombobox({
                 </button>
               );
             })}
-            {showCreateOption ? (
-              <button
-                id={createOptionId}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className={cn(
-                  'flex w-full border-t border-border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground',
-                  highlightedIndex === optionCount - 1 && 'bg-accent text-accent-foreground'
-                )}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => selectCustomTitle(trimmedQuery)}
-                onMouseEnter={() => setHighlightedIndex(optionCount - 1)}
-              >
-                Create &ldquo;{trimmedQuery}&rdquo;
-              </button>
-            ) : null}
           </div>
         </PopoverContent>
       </Popover>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Optional. Choose an existing playlist or create a new one by name. Playlist can only be set
-        now. After scheduling, change it in YouTube Studio.
-      </p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

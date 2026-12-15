@@ -36,26 +36,24 @@ describe('mergeSermonAudioDefaultFields', () => {
     vi.unstubAllEnvs();
   });
 
-  it('defaults preachDate, eventType, and languageCode when unset', () => {
+  it('defaults eventType and languageCode when unset', () => {
     const patch = mergeSermonAudioDefaultFields({});
-    expect(patch.preachDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(patch).not.toHaveProperty('preachDate');
     expect(patch.eventType).toBe('Sunday Service');
     expect(patch.languageCode).toBe('en');
   });
 
-  it('defaults preachDate using the local calendar date, not UTC', () => {
+  it('formatSermonAudioLocalDate uses the local calendar date, not UTC', () => {
     vi.useFakeTimers();
     vi.stubEnv('TZ', 'America/Chicago');
     vi.setSystemTime(new Date('2026-06-02T03:00:00.000Z'));
 
     expect(formatSermonAudioLocalDate()).toBe('2026-06-01');
-    expect(mergeSermonAudioDefaultFields({}).preachDate).toBe('2026-06-01');
   });
 
   it('does not override existing values', () => {
     expect(
       mergeSermonAudioDefaultFields({
-        preachDate: '2026-01-01',
         eventType: 'Bible Study',
         languageCode: 'es',
       })

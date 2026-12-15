@@ -21,6 +21,7 @@ import {
   parseBackupNamingFromRequestBody,
   parseDraftPlatformsPatchBody,
   parseDraftTargetsFromRequestBody,
+  parseRecordedDateFromRequestBody,
   parseTagsFromRequestBody,
   resolveDraftTitleForStorage,
 } from '@/lib/draft-upload-metadata';
@@ -179,8 +180,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json(errRes, { status: 400 });
   }
 
-  const { title, description, visibility, targets, platforms, tags, labels, backupNaming } =
-    body as Record<string, unknown>;
+  const {
+    title,
+    description,
+    visibility,
+    targets,
+    platforms,
+    tags,
+    labels,
+    recordedDate,
+    speakerName,
+    seriesName,
+    backupNaming,
+  } = body as Record<string, unknown>;
 
   // At least one field must be provided
   if (
@@ -191,12 +203,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     platforms === undefined &&
     tags === undefined &&
     labels === undefined &&
+    recordedDate === undefined &&
+    speakerName === undefined &&
+    seriesName === undefined &&
     backupNaming === undefined
   ) {
     const errRes: ApiError = {
       error: 'Bad Request',
       message:
-        'At least one field (title, description, visibility, targets, tags, labels, platforms, backupNaming) must be provided',
+        'At least one field (title, description, visibility, targets, tags, labels, recordedDate, speakerName, seriesName, platforms, backupNaming) must be provided',
       statusCode: 400,
     };
     return NextResponse.json(errRes, { status: 400 });
@@ -307,6 +322,45 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  let recordedDateParse: ReturnType<typeof parseRecordedDateFromRequestBody> | undefined;
+  if (recordedDate !== undefined) {
+    recordedDateParse = parseRecordedDateFromRequestBody(recordedDate);
+    if (recordedDateParse.ok === false) {
+      const errRes: ApiError = {
+        error: 'Bad Request',
+        message: recordedDateParse.error,
+        statusCode: 400,
+      };
+      return NextResponse.json(errRes, { status: 400 });
+    }
+  }
+
+  if (
+    speakerName !== undefined &&
+    speakerName !== null &&
+    typeof speakerName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'speakerName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
+  if (
+    seriesName !== undefined &&
+    seriesName !== null &&
+    typeof seriesName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'seriesName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   if (title !== undefined || targets !== undefined || platforms !== undefined) {
     const mergedPlatforms =
       platformsPatchParse?.ok === true
@@ -339,6 +393,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       ...(isPlatformUploadVisibility(visibility) ? { visibility } : {}),
       ...(parsedTargets?.ok === true ? { targets: parsedTargets.value } : {}),
       ...(parsedTags?.ok === true ? { tags: parsedTags.value } : {}),
+      ...(recordedDateParse?.ok === true
+        ? {
+            recordedDate:
+              typeof recordedDateParse.value === 'string' ? recordedDateParse.value : null,
+          }
+        : {}),
+      ...(speakerName === null
+        ? { speakerName: null }
+        : typeof speakerName === 'string'
+          ? { speakerName }
+          : {}),
+      ...(seriesName === null
+        ? { seriesName: null }
+        : typeof seriesName === 'string'
+          ? { seriesName }
+          : {}),
       ...(parsedLabels?.ok === true ? { labels: parsedLabels.value } : {}),
       ...(platformsPatchParse?.ok === true ? { platformsPatch: platformsPatchParse.value } : {}),
       ...(backupNamingParse?.ok === true ? { backupNaming: backupNamingParse.value } : {}),

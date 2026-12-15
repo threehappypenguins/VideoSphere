@@ -10,6 +10,8 @@ vi.mock('@/lib/r2', () => ({
 import {
   pollSermonAudioProcessing,
   publishSermonAudio,
+  SERMONAUDIO_PROCESSING_MAX_ATTEMPTS,
+  SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS,
   uploadSermonAudioThumbnail,
   uploadToSermonAudio,
 } from '@/lib/platforms/sermon-audio';
@@ -680,6 +682,16 @@ describe('uploadSermonAudioThumbnail', () => {
       code: 'SERMONAUDIO_THUMBNAIL_UPLOAD_FAILED',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('SermonAudio processing poll budget', () => {
+  it('keeps a multi-hour default processing poll budget for long sermons', () => {
+    expect(SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS).toBe(30_000);
+    expect(SERMONAUDIO_PROCESSING_MAX_ATTEMPTS).toBe(360);
+    expect(SERMONAUDIO_PROCESSING_POLL_INTERVAL_MS * SERMONAUDIO_PROCESSING_MAX_ATTEMPTS).toBe(
+      10_800_000
+    );
   });
 });
 

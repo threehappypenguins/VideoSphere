@@ -137,6 +137,133 @@ describe('POST /api/drafts', () => {
       expect(res.status).toBe(400);
     });
 
+    it('returns 400 when recordedDate is not YYYY-MM-DD', async () => {
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: '06/08/2026' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toMatch(/recordedDate.*YYYY-MM-DD/i);
+      expect(createDraft).not.toHaveBeenCalled();
+    });
+
+    it('persists a valid recordedDate on create', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce({
+        ...baseDraft,
+        recordedDate: '2026-06-08',
+      });
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: '2026-06-08' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ recordedDate: '2026-06-08' })
+      );
+    });
+
+    it('forwards recordedDate: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], recordedDate: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ recordedDate: null })
+      );
+    });
+
+    it('omits recordedDate, speakerName, and seriesName when not present in the POST body', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'] },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledTimes(1);
+      const createArg = vi.mocked(createDraft).mock.calls[0]?.[0] as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'recordedDate')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'speakerName')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'seriesName')).toBe(false);
+    });
+
+    it('forwards speakerName: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['sermon_audio'], speakerName: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ speakerName: null })
+      );
+    });
+
+    it('forwards seriesName: null to createDraft as an explicit clear', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], seriesName: null },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ seriesName: null })
+      );
+    });
+
+    it('forwards a non-empty speakerName to createDraft', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce({
+        ...baseDraft,
+        speakerName: 'Rev. Smith',
+      });
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['sermon_audio'], speakerName: '  Rev. Smith  ' },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ speakerName: '  Rev. Smith  ' })
+      );
+    });
+
+    it('returns 400 when speakerName is not a string or null', async () => {
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'], speakerName: 42 },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.message).toMatch(/speakerName/i);
+      expect(createDraft).not.toHaveBeenCalled();
+    });
+
     it('allows creating a draft when the title field is omitted', async () => {
       vi.mocked(createDraft).mockResolvedValueOnce({ ...baseDraft, title: '' });
 

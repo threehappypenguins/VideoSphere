@@ -15,8 +15,14 @@ import {
   attributeLetsChurchSpeakersAfterTranscript,
   pollLetsChurchTranscriptReady,
   toLetsChurchVisibility,
+  TRANSCRIPT_POLL_INTERVAL_MS,
+  TRANSCRIPT_POLL_MAX_ATTEMPTS,
   uploadToLetsChurch,
 } from '@/lib/platforms/lets-church';
+import {
+  isLetsChurchSpeakerAttributionFailure,
+  stripLetsChurchSpeakerAttributionNote,
+} from '@/lib/platforms/lets-church-speaker-attribution';
 import { LETS_CHURCH_API_BASE } from '@/lib/platforms/lets-church-http';
 import { isLetsChurchLicense } from '@/lib/platforms/lets-church-licenses';
 
@@ -197,6 +203,33 @@ describe('uploadToLetsChurch', () => {
         body: expect.stringContaining('"id":"mp-1"'),
       })
     );
+  });
+});
+
+describe('transcript poll budget / attribution failure helpers', () => {
+  it('keeps a multi-hour default transcriptReady poll budget for long sermons', () => {
+    expect(TRANSCRIPT_POLL_INTERVAL_MS).toBe(15_000);
+    expect(TRANSCRIPT_POLL_MAX_ATTEMPTS).toBe(720);
+    expect(TRANSCRIPT_POLL_INTERVAL_MS * TRANSCRIPT_POLL_MAX_ATTEMPTS).toBe(10_800_000);
+  });
+
+  it('detects and strips speaker attribution failure notes', () => {
+    expect(isLetsChurchSpeakerAttributionFailure(null)).toBe(false);
+    expect(
+      isLetsChurchSpeakerAttributionFailure(
+        'Speaker attribution failed: LETS_CHURCH_TRANSCRIPT_TIMEOUT: timed out'
+      )
+    ).toBe(true);
+    expect(
+      stripLetsChurchSpeakerAttributionNote(
+        'Other issue; Speaker attribution failed: LETS_CHURCH_TRANSCRIPT_TIMEOUT: timed out'
+      )
+    ).toBe('Other issue');
+    expect(
+      stripLetsChurchSpeakerAttributionNote(
+        'Speaker attribution failed: LETS_CHURCH_TRANSCRIPT_TIMEOUT: timed out'
+      )
+    ).toBeNull();
   });
 });
 

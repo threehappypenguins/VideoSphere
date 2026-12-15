@@ -28,6 +28,10 @@ interface SermonAudioSeriesComboboxProps {
   onSeriesChange: (value: SermonAudioSeriesValue) => void;
   /** When true, applies invalid styling for upload validation. */
   invalid?: boolean;
+  /**
+   * Optional helper under the picker. Defaults to SermonAudio-only create timing copy.
+   */
+  hint?: string;
   /** Additional classes for the trigger button. */
   className?: string;
 }
@@ -43,8 +47,16 @@ function handleListWheel(event: WheelEvent<HTMLDivElement>) {
 }
 
 /**
- * SermonAudio optional series picker with a dropdown trigger and in-panel search.
+ * SermonAudio optional series picker with search and a Create option for new names.
+ * Create stores the title only when no id is selected; SermonAudio creates on upload.
  * @param props - Picker configuration and callbacks.
+ * @param props.id - Trigger button id (label `htmlFor`).
+ * @param props.seriesTitle - Current series title shown on the trigger.
+ * @param props.seriesID - SermonAudio series id when selected from SA lists.
+ * @param props.onSeriesChange - Called when the series title or linked id changes.
+ * @param props.invalid - When true, applies invalid styling for upload validation.
+ * @param props.hint - Optional helper under the picker; defaults to SA create-timing copy.
+ * @param props.className - Additional classes for the trigger button.
  * @returns Series picker UI.
  */
 export function SermonAudioSeriesCombobox({
@@ -53,12 +65,12 @@ export function SermonAudioSeriesCombobox({
   seriesID,
   onSeriesChange,
   invalid = false,
+  hint = 'Optional. Search or create a series. New names are created on SermonAudio when the sermon uploads.',
   className,
 }: SermonAudioSeriesComboboxProps) {
   const listboxId = useId();
   const optionIdPrefix = useId();
   const clearOptionId = `${optionIdPrefix}-clear`;
-  const customOptionId = `${optionIdPrefix}-custom`;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const panelQueryRef = useRef('');
   const seriesTitleRef = useRef(seriesTitle);
@@ -156,11 +168,11 @@ export function SermonAudioSeriesCombobox({
     hasTypedSinceOpen && trimmedQuery.length >= SERMON_AUDIO_SERIES_SEARCH_MIN_LENGTH;
   const visibleSeries = isSearching ? searchResults : recentSeries;
   const trimmedSeriesTitle = seriesTitle.trim();
-  const showCustomTitleOption =
+  const canCreateCustomTitle =
     trimmedQuery !== '' &&
     !visibleSeries.some((series) => series.title.toLowerCase() === trimmedQuery.toLowerCase());
   const clearOptionOffset = 1;
-  const optionCount = clearOptionOffset + visibleSeries.length + (showCustomTitleOption ? 1 : 0);
+  const optionCount = clearOptionOffset + visibleSeries.length;
 
   const getSeriesOptionId = (series: SermonAudioSeriesOption) =>
     `${optionIdPrefix}-series-${series.seriesID}`;
@@ -176,9 +188,6 @@ export function SermonAudioSeriesCombobox({
     if (seriesIndex >= 0 && seriesIndex < visibleSeries.length) {
       const series = visibleSeries[seriesIndex];
       return series ? getSeriesOptionId(series) : undefined;
-    }
-    if (showCustomTitleOption && highlightedIndex === optionCount - 1) {
-      return customOptionId;
     }
     return undefined;
   })();
@@ -212,16 +221,25 @@ export function SermonAudioSeriesCombobox({
   };
 
   const selectSeries = (series: SermonAudioSeriesOption) => {
+    setPanelQuery('');
+    setHasTypedSinceOpen(false);
+    setSearchResults([]);
     onSeriesChange({ subtitle: series.title, seriesID: series.seriesID });
     setOpen(false);
   };
 
   const clearSeries = () => {
+    setPanelQuery('');
+    setHasTypedSinceOpen(false);
+    setSearchResults([]);
     onSeriesChange({ subtitle: '', seriesID: undefined });
     setOpen(false);
   };
 
   const selectCustomTitle = (title: string) => {
+    setPanelQuery('');
+    setHasTypedSinceOpen(false);
+    setSearchResults([]);
     onSeriesChange({ subtitle: title, seriesID: undefined });
     setOpen(false);
   };
@@ -240,10 +258,6 @@ export function SermonAudioSeriesCombobox({
     if (seriesIndex >= 0 && seriesIndex < visibleSeries.length) {
       const series = visibleSeries[seriesIndex];
       if (series) selectSeries(series);
-      return;
-    }
-    if (showCustomTitleOption && highlightedIndex === optionCount - 1) {
-      selectCustomTitle(trimmedQuery);
     }
   };
 
@@ -262,12 +276,13 @@ export function SermonAudioSeriesCombobox({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (highlightedIndex >= 0) {
-        handleHighlightedSelection();
+      // Prefer committing a typed new title over the highlighted recent/search row.
+      if (canCreateCustomTitle) {
+        selectCustomTitle(trimmedQuery);
         return;
       }
-      if (trimmedQuery !== '') {
-        selectCustomTitle(trimmedQuery);
+      if (highlightedIndex >= 0) {
+        handleHighlightedSelection();
       }
       return;
     }
@@ -320,9 +335,9 @@ export function SermonAudioSeriesCombobox({
               value={panelQuery}
               onChange={(event) => handlePanelQueryChange(event.target.value)}
               onKeyDown={handleSearchKeyDown}
-              placeholder="Search series by title"
+              placeholder="Search or create…"
               autoComplete="off"
-              aria-label="Search series by title"
+              aria-label="Search or create series"
               aria-activedescendant={highlightedOptionId}
               aria-autocomplete="list"
             />
@@ -337,17 +352,18 @@ export function SermonAudioSeriesCombobox({
                 Searching series…
               </div>
             ) : null}
-            {!searchLoading &&
-            isSearching &&
-            visibleSeries.length === 0 &&
-            !showCustomTitleOption ? (
-              <p className="px-3 py-3 text-sm text-muted-foreground">No series found.</p>
+            {!searchLoading && isSearching && visibleSeries.length === 0 ? (
+              <p className="px-3 py-3 text-sm text-muted-foreground">
+                {canCreateCustomTitle
+                  ? `No match. Press Enter to use “${trimmedQuery}”.`
+                  : 'No series found.'}
+              </p>
             ) : null}
             {!searchLoading && !isSearching && recentLoaded && visibleSeries.length === 0 ? (
               <p className="px-3 py-3 text-sm text-muted-foreground">
                 {recentFailed
-                  ? 'Recent series unavailable. Search or enter a new title below.'
-                  : 'No recent series yet. Search or enter a new title below.'}
+                  ? 'Recent series unavailable. Type a name and press Enter to use it.'
+                  : 'No recent series yet. Type a name and press Enter to use it.'}
               </p>
             ) : null}
             {!searchLoading &&
@@ -403,29 +419,10 @@ export function SermonAudioSeriesCombobox({
                 </button>
               );
             })}
-            {showCustomTitleOption ? (
-              <button
-                id={customOptionId}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className={cn(
-                  'flex w-full border-t border-border px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground',
-                  highlightedIndex === optionCount - 1 && 'bg-accent text-accent-foreground'
-                )}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => selectCustomTitle(trimmedQuery)}
-                onMouseEnter={() => setHighlightedIndex(optionCount - 1)}
-              >
-                Use &ldquo;{trimmedQuery}&rdquo;
-              </button>
-            ) : null}
           </div>
         </PopoverContent>
       </Popover>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Optional. Choose a recent series, search by title, or enter a new series name.
-      </p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

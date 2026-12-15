@@ -57,18 +57,16 @@ export function formatSermonAudioLocalDate(date: Date = new Date()): string {
 
 /**
  * Returns default SermonAudio field values for fields that are not yet set.
+ * Date recorded is shared via document-root `recordedDate` (not stamped onto
+ * `preachDate` / `dateOverride`, which would force per-platform date mode).
  * @param existing - Current SermonAudio draft fields, if any.
- * @returns Patch containing `preachDate` and/or `eventType` defaults.
+ * @returns Patch containing `eventType` and/or `languageCode` defaults.
  */
 export function mergeSermonAudioDefaultFields(existing?: {
-  preachDate?: string;
   eventType?: string;
   languageCode?: string;
-}): { preachDate?: string; eventType?: string; languageCode?: string } {
-  const patch: { preachDate?: string; eventType?: string; languageCode?: string } = {};
-  if (!existing?.preachDate?.trim()) {
-    patch.preachDate = formatSermonAudioLocalDate();
-  }
+}): { eventType?: string; languageCode?: string } {
+  const patch: { eventType?: string; languageCode?: string } = {};
   if (!existing?.eventType?.trim()) {
     patch.eventType = SERMON_AUDIO_DEFAULT_EVENT_TYPE;
   }

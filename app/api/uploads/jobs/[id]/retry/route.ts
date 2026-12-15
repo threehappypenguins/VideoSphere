@@ -19,9 +19,9 @@ import { CONNECTED_ACCOUNT_PLATFORMS } from '@/types';
 
 /**
  * Allow long Let's Church transcriptReady polling inside `after()` on hosts that honor
- * route segment config (poll budget is ~60 minutes).
+ * route segment config (poll budget is ~3 hours).
  */
-export const maxDuration = 3600;
+export const maxDuration = 10800;
 
 const CONNECTED_PLATFORM_SET = new Set<string>(CONNECTED_ACCOUNT_PLATFORMS);
 

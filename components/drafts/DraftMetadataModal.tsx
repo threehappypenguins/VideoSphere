@@ -26,6 +26,22 @@ import {
   normalizeBackupFileNameSettings,
   todayCalendarDateString,
 } from '@/lib/backup-filename';
+import {
+  DRAFT_DATE_OVERRIDE_PLATFORM_ORDER,
+  isDraftDateOverridePlatform,
+  type DraftDateOverridePlatform,
+} from '@/lib/draft-date';
+import {
+  DRAFT_SERIES_PLATFORM_ORDER,
+  buildDraftSeriesFieldHelperText,
+  platformUsesSharedSeries,
+  type DraftSeriesPlatform,
+} from '@/lib/draft-series';
+import {
+  DRAFT_SPEAKER_PLATFORM_ORDER,
+  platformUsesSharedSpeaker,
+  type DraftSpeakerPlatform,
+} from '@/lib/draft-speaker';
 import type { VimeoCategoryOption } from '@/lib/platforms/vimeo-categories';
 import { vimeoCategorySlugFromUri } from '@/lib/platforms/vimeo-categories';
 import type { VimeoLicenseOption } from '@/lib/platforms/vimeo-licenses';
@@ -49,6 +65,9 @@ import {
 } from '@/lib/uploads/browser-multipart-upload';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
+import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
+import { UploadHistorySermonAudioPublishRetry } from '@/components/uploads/UploadHistorySermonAudioPublishRetry';
+import { platformUploadNeedsSourceReupload } from '@/lib/uploads/platform-upload-failure';
 import { SermonAudioSpeakerCombobox } from '@/components/drafts/SermonAudioSpeakerCombobox';
 import { SermonAudioCrossPublishFields } from '@/components/drafts/SermonAudioCrossPublishFields';
 import { SermonAudioSeriesCombobox } from '@/components/drafts/SermonAudioSeriesCombobox';
@@ -131,6 +150,13 @@ import {
   MAX_DRAFT_THUMBNAIL_BYTES,
   type DraftThumbnailPlatform,
 } from '@/lib/draft-thumbnail';
+import { DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER } from '@/lib/draft-title';
+import {
+  DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER,
+  DRAFT_TAGS_OVERRIDE_PLATFORM_ORDER,
+  DRAFT_VISIBILITY_OVERRIDE_PLATFORM_ORDER,
+  SERMON_AUDIO_SHORT_TITLE_THRESHOLD,
+} from '@/lib/draft-shared-roots';
 import {
   PlatformIcon,
   PlatformOverrideLabel,
@@ -186,6 +212,21 @@ export interface DraftEditorValues {
   title: string;
   description: string;
   tags: string[];
+  /**
+   * Shared calendar / recording date (`YYYY-MM-DD`) for date-capable platforms.
+   * Overridable per platform via `platforms.*.dateOverride`.
+   */
+  recordedDate?: string;
+  /**
+   * Shared speaker display name for SermonAudio / Let's Church.
+   * Per-platform name overrides live on `platforms.*.speakerName`.
+   */
+  speakerName?: string;
+  /**
+   * Shared series / playlist display name for YouTube / SermonAudio / Let's Church.
+   * Per-platform overrides live on `playlistTitles` / `subtitle` / `seriesTitle`.
+   */
+  seriesName?: string;
   /** Organizational labels for grouping drafts in VideoSphere (not sent to platforms). */
   labels?: string[];
   visibility: Draft['visibility'];
@@ -325,9 +366,7 @@ function showDraftThumbnailUploadSection(targets: ConnectedAccountPlatform[]): b
 }
 
 /** SermonAudio short title (`displayTitle`) max length (including spaces). */
-const SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH = 30;
-/** SermonAudio short title field is offered when the effective title exceeds this length. */
-const SERMON_AUDIO_SHORT_TITLE_THRESHOLD = SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH;
+const SERMON_AUDIO_SHORT_TITLE_MAX_LENGTH = SERMON_AUDIO_SHORT_TITLE_THRESHOLD;
 
 function isOverridePlatform(platform: ConnectedAccountPlatform): platform is OverridePlatform {
   return (OVERRIDE_PLATFORMS as readonly string[]).includes(platform);
@@ -350,25 +389,36 @@ function sortPrivacyPlatforms(platforms: PrivacyPlatform[]): PrivacyPlatform[] {
 }
 
 function platformUsesSharedTitle(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.titleOverride === undefined;
+  const override = fields?.titleOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedDescription(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.descriptionOverride === undefined;
+  const override = fields?.descriptionOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedTags(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.tagsOverride === undefined;
+  const override = fields?.tagsOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedVisibility(fields: PerPlatformOverrides | undefined): boolean {
-  return fields?.visibilityOverride === undefined;
+  const override = fields?.visibilityOverride;
+  return override === undefined || override === null;
 }
 
 function platformUsesSharedThumbnail(fields: PerPlatformOverrides | undefined): boolean {
   if (!fields || !('thumbnailR2KeyOverride' in fields)) return true;
   const key = fields.thumbnailR2KeyOverride;
   return key === undefined || key === null;
+}
+
+function platformUsesSharedDate(
+  fields: { dateOverride?: string | null } | undefined
+): boolean {
+  const override = fields?.dateOverride;
+  return override === undefined || override === null;
 }
 
 function sortOverridePlatforms(platforms: OverridePlatform[]): OverridePlatform[] {
@@ -379,7 +429,8 @@ function sortOverridePlatforms(platforms: OverridePlatform[]): OverridePlatform[
 
 function sermonAudioEffectiveTitle(value: DraftEditorValues, usePerPlatformTitle: boolean): string {
   if (usePerPlatformTitle) {
-    return value.platforms.sermon_audio?.titleOverride ?? value.title;
+    const override = value.platforms.sermon_audio?.titleOverride;
+    if (override !== undefined && override !== null) return override;
   }
   return value.title;
 }
@@ -411,11 +462,17 @@ function uploadFieldFocusId(field: DraftUploadFieldKey): string | null {
   if (field === 'visibility') return 'edit-visibility';
   if (field.startsWith('visibility:'))
     return `edit-visibility-${field.slice('visibility:'.length)}`;
-  if (field === 'sermon_audio.speakerName') return 'draft-sermon-audio-speaker';
-  if (field === 'sermon_audio.preachDate') return 'draft-sermon-audio-preach-date';
+  if (field === 'speakerName') return 'edit-speaker';
+  if (field === 'sermon_audio.speakerName') return 'edit-speaker-sermon_audio';
+  if (field === 'recordedDate' || field === 'sermon_audio.preachDate') {
+    return 'edit-recorded-date';
+  }
+  if (field.startsWith('recordedDate:')) {
+    return `edit-recorded-date-${field.slice('recordedDate:'.length)}`;
+  }
   if (field === 'sermon_audio.eventType') return 'draft-sermon-audio-event-type';
   if (field === 'sermon_audio.languageCode') return 'draft-sermon-audio-language';
-  if (field === 'lets_church.speakerId') return 'draft-lets-church-speaker';
+  if (field === 'lets_church.speakerId') return 'edit-speaker-lets_church';
   return null;
 }
 
@@ -433,32 +490,6 @@ function datetimeLocalValueToIso(local: string): string | undefined {
   if (!local) return undefined;
   const date = new Date(local);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-}
-
-/**
- * Returns a `YYYY-MM-DD` value for a date input from a stored ISO or date-only string.
- * @param value - Stored publish date (`YYYY-MM-DD` or ISO date-time).
- * @returns Date input value, or empty string when unset/invalid.
- */
-function toDateInputValue(value: string | undefined): string {
-  if (!value?.trim()) return '';
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/**
- * Normalizes a date input value to `YYYY-MM-DD`, or undefined when empty/invalid.
- * @param local - Value from `<input type="date">`.
- * @returns Date-only string, or undefined.
- */
-function dateInputValueToStored(local: string): string | undefined {
-  const trimmed = local.trim();
-  if (!trimmed) return undefined;
-  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
 }
 
 /** Human-readable local time zone name for schedule help text (e.g. "Atlantic Standard Time"). */
@@ -597,6 +628,8 @@ interface DraftUploadHistoryItem {
     retryable: boolean;
     retryReason: string;
     sermonAudioAutoPublishOnProcessed?: boolean;
+    platformVideoId?: string;
+    letsChurchChannelId?: string;
   }>;
 }
 
@@ -746,6 +779,14 @@ export function DraftMetadataModal({
   });
   const youtubeMetadataRequestIdRef = useRef(0);
   const [uploadFieldErrors, setUploadFieldErrors] = useState<Set<DraftUploadFieldKey>>(new Set());
+  /** Shared-speaker flow: LC match/create failure message (cleared on success). */
+  const [sharedLetsChurchSpeakerError, setSharedLetsChurchSpeakerError] = useState<string | null>(
+    null
+  );
+  /** Shared-series flow: LC match/create failure message (cleared on success). */
+  const [sharedLetsChurchSeriesError, setSharedLetsChurchSeriesError] = useState<string | null>(
+    null
+  );
   const [sermonEventTypes, setSermonEventTypes] = useState<string[] | null>(null);
   const [sermonEventTypesLoadFailed, setSermonEventTypesLoadFailed] = useState(false);
   const [sermonLanguages, setSermonLanguages] = useState<SermonAudioLanguageOption[] | null>(null);
@@ -1049,6 +1090,50 @@ export function DraftMetadataModal({
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Retry failed');
+    } finally {
+      setRetryingUploadKey(null);
+    }
+  };
+
+  const retrySpeakerAttribution = async (uploadJobId: string) => {
+    const retryKey = `${uploadJobId}:lets_church:speaker-attribution`;
+    setRetryingUploadKey(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${uploadJobId}/retry-speaker-attribution`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'Speaker attribution retry failed');
+      }
+      toast.success('Speaker attribution retry started');
+      if (draftId) {
+        await loadUploadHistory(draftId);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Speaker attribution retry failed');
+    } finally {
+      setRetryingUploadKey(null);
+    }
+  };
+
+  const retrySermonAudioPublish = async (uploadJobId: string) => {
+    const retryKey = `${uploadJobId}:sermon_audio:publish`;
+    setRetryingUploadKey(retryKey);
+    try {
+      const response = await fetch(`/api/uploads/jobs/${uploadJobId}/retry-sermon-audio-publish`, {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? 'SermonAudio publish retry failed');
+      }
+      toast.success('SermonAudio publish retry started');
+      if (draftId) {
+        await loadUploadHistory(draftId);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'SermonAudio publish retry failed');
     } finally {
       setRetryingUploadKey(null);
     }
@@ -1645,10 +1730,28 @@ export function DraftMetadataModal({
     onChange,
     value,
     value?.platforms.sermon_audio?.eventType,
-    value?.platforms.sermon_audio?.preachDate,
     value?.platforms.sermon_audio?.languageCode,
     value?.targets,
   ]);
+
+  useEffect(() => {
+    if (!value) return;
+    const needsDateDefault =
+      value.targets.includes('sermon_audio') ||
+      value.targets.some(isBackupTarget);
+    if (!needsDateDefault) return;
+    if ((value.recordedDate ?? '').trim() !== '') return;
+    const hasOverride = DRAFT_DATE_OVERRIDE_PLATFORM_ORDER.some((platform) => {
+      if (!value.targets.includes(platform)) return false;
+      const override = value.platforms[platform]?.dateOverride;
+      return override !== undefined && override !== null && override.trim() !== '';
+    });
+    if (hasOverride) return;
+    onChange({
+      ...value,
+      recordedDate: todayCalendarDateString(),
+    });
+  }, [onChange, value, value?.recordedDate, value?.targets, value?.platforms]);
 
   const selectedOverridePlatforms = useMemo(() => {
     if (!value) return [] as OverridePlatform[];
@@ -1675,12 +1778,57 @@ export function DraftMetadataModal({
     [selectedTitleTargetPlatforms]
   );
 
+  const selectedDateTargetPlatforms = useMemo(() => {
+    if (!value) return [] as DraftDateOverridePlatform[];
+    const letsChurchInScheduleMode =
+      value.targets.includes('lets_church') &&
+      (letsChurchPublishMode === 'schedule' ||
+        Boolean(value.platforms.lets_church?.scheduledPublishAt?.trim()));
+    return DRAFT_DATE_OVERRIDE_PLATFORM_ORDER.filter((platform) => {
+      if (!value.targets.includes(platform)) return false;
+      if (platform === 'lets_church' && letsChurchInScheduleMode) return false;
+      return true;
+    });
+  }, [value, letsChurchPublishMode]);
+
+  const selectedSpeakerPlatforms = useMemo(() => {
+    if (!value) return [] as DraftSpeakerPlatform[];
+    return DRAFT_SPEAKER_PLATFORM_ORDER.filter((platform) => value.targets.includes(platform));
+  }, [value]);
+
+  const selectedSeriesPlatforms = useMemo(() => {
+    if (!value) return [] as DraftSeriesPlatform[];
+    return DRAFT_SERIES_PLATFORM_ORDER.filter((platform) => value.targets.includes(platform));
+  }, [value]);
+
   const usesSharedTitleGlobally = useMemo(() => {
     if (selectedTitleTargetPlatforms.length < 2) return true;
     return selectedTitleTargetPlatforms.every((platform) =>
       platformUsesSharedTitle(value?.platforms[platform])
     );
   }, [selectedTitleTargetPlatforms, value?.platforms]);
+
+  const usesSharedDateGlobally = useMemo(() => {
+    if (selectedDateTargetPlatforms.length < 2) return true;
+    return selectedDateTargetPlatforms.every((platform) =>
+      platformUsesSharedDate(value?.platforms[platform])
+    );
+  }, [selectedDateTargetPlatforms, value?.platforms]);
+
+  const usesSharedSpeakerGlobally = useMemo(() => {
+    if (selectedSpeakerPlatforms.length < 2) return true;
+    return selectedSpeakerPlatforms.every((platform) =>
+      platformUsesSharedSpeaker(value?.platforms[platform])
+    );
+  }, [selectedSpeakerPlatforms, value?.platforms]);
+
+  const usesSharedSeriesGlobally = useMemo(() => {
+    if (selectedSeriesPlatforms.length < 2) return true;
+    if (!value) return true;
+    return selectedSeriesPlatforms.every((platform) =>
+      platformUsesSharedSeries(platform, value.platforms)
+    );
+  }, [selectedSeriesPlatforms, value]);
 
   const usesSharedDescriptionGlobally = useMemo(() => {
     if (selectedOverridePlatforms.length < 2) return true;
@@ -1703,6 +1851,28 @@ export function DraftMetadataModal({
     );
   }, [selectedPrivacyPlatforms, value?.platforms]);
 
+  const showDateField = selectedDateTargetPlatforms.length > 0;
+  const showDateSharedCheckbox = selectedDateTargetPlatforms.length >= 2;
+  const showPerPlatformDate = showDateSharedCheckbox && !usesSharedDateGlobally;
+  const dateFieldRequired = selectedDateTargetPlatforms.includes('sermon_audio');
+  const showSpeakerField = selectedSpeakerPlatforms.length > 0;
+  const showSpeakerSharedCheckbox = selectedSpeakerPlatforms.length >= 2;
+  const showPerPlatformSpeaker = showSpeakerSharedCheckbox && !usesSharedSpeakerGlobally;
+  const showSeriesField = selectedSeriesPlatforms.length > 0;
+  const showSeriesSharedCheckbox = selectedSeriesPlatforms.length >= 2;
+  const showPerPlatformSeries = showSeriesSharedCheckbox && !usesSharedSeriesGlobally;
+  const seriesFieldLabel = selectedSeriesPlatforms.includes('youtube')
+    ? 'Playlist / Series'
+    : 'Series';
+  const seriesFieldHelperText = buildDraftSeriesFieldHelperText(selectedSeriesPlatforms);
+  const sharedSeriesDriver: 'youtube' | 'sermon_audio' | 'lets_church' | null =
+    selectedSeriesPlatforms.includes('youtube')
+      ? 'youtube'
+      : selectedSeriesPlatforms.includes('sermon_audio')
+        ? 'sermon_audio'
+        : selectedSeriesPlatforms.includes('lets_church')
+          ? 'lets_church'
+          : null;
   const showTitleSharedCheckbox = selectedTitleTargetPlatforms.length >= 2;
   const showPerPlatformTitle = showTitleSharedCheckbox && !usesSharedTitleGlobally;
   const showPerPlatformDescription =
@@ -1836,8 +2006,31 @@ export function DraftMetadataModal({
   const showLetsChurchFields = value?.targets.includes('lets_church') ?? false;
   const showBackupFileNameFields = value?.targets.some(isBackupTarget) ?? false;
   const backupNaming = normalizeBackupFileNameSettings(value?.backupNaming);
-  const effectiveBackupDatePrefix = backupNaming.datePrefixDate ?? todayCalendarDateString();
-  const showBackupDatePicker =
+  const effectiveBackupDatePrefix = useMemo(() => {
+    if (!value) return backupNaming.datePrefixDate ?? todayCalendarDateString();
+    if (usesSharedDateGlobally || !showPerPlatformDate) {
+      const shared = value.recordedDate?.trim();
+      if (shared) return shared;
+    } else {
+      for (const platform of selectedBackupTitlePlatforms) {
+        if (!isDraftDateOverridePlatform(platform)) continue;
+        const override = value.platforms[platform]?.dateOverride;
+        if (override !== undefined && override !== null && override.trim() !== '') {
+          return override.trim();
+        }
+      }
+      const shared = value.recordedDate?.trim();
+      if (shared) return shared;
+    }
+    return backupNaming.datePrefixDate ?? todayCalendarDateString();
+  }, [
+    value,
+    backupNaming.datePrefixDate,
+    usesSharedDateGlobally,
+    showPerPlatformDate,
+    selectedBackupTitlePlatforms,
+  ]);
+  const showBackupDateFormatControls =
     (backupNaming.datePrefixEnabled ?? true) || (backupNaming.yearFolderEnabled ?? true);
   const backupPreviewTitle = useMemo(() => {
     if (!value || selectedBackupTitlePlatforms.length === 0) return 'Title of Video';
@@ -1959,6 +2152,602 @@ export function DraftMetadataModal({
     });
   };
 
+  const updateDateOverridePlatformFields = (
+    platform: DraftDateOverridePlatform,
+    patch: { dateOverride?: string | null }
+  ) => {
+    if (!value) return;
+    onChange({
+      ...value,
+      platforms: {
+        ...value.platforms,
+        [platform]: {
+          ...value.platforms[platform],
+          ...patch,
+        },
+      },
+    });
+  };
+
+  const setUseSharedDate = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextRecordedDate = value.recordedDate ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_DATE_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedDateTargetPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.dateOverride;
+        if (override === undefined || override === null) continue;
+        const trimmedOverride = override.trim();
+        if (!trimmedOverride) continue;
+        nextRecordedDate = trimmedOverride;
+        break;
+      }
+    }
+    for (const platform of selectedDateTargetPlatforms) {
+      const current = nextPlatforms[platform] ?? {};
+      const next = useShared
+        ? { ...current, dateOverride: null as string | null }
+        : { ...current, dateOverride: value.recordedDate ?? '' };
+      nextPlatforms = { ...nextPlatforms, [platform]: next };
+    }
+
+    const trimmed = nextRecordedDate.trim();
+    onChange({
+      ...value,
+      recordedDate: trimmed === '' ? undefined : trimmed,
+      platforms: nextPlatforms,
+    });
+  };
+
+  const setUseSharedSpeaker = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextSpeakerName = value.speakerName ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_SPEAKER_PLATFORM_ORDER) {
+        if (!selectedSpeakerPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.speakerName;
+        if (override === undefined || override === null) continue;
+        const trimmedOverride = override.trim();
+        if (!trimmedOverride) continue;
+        nextSpeakerName = trimmedOverride;
+        break;
+      }
+    }
+    for (const platform of selectedSpeakerPlatforms) {
+      const current = nextPlatforms[platform] ?? {};
+      if (useShared) {
+        // Clear override-era catalog ids so upload cannot prefer a stale platform
+        // speaker over the restored shared root name (SA prefers speakerID; LC uses speakerId).
+        nextPlatforms = {
+          ...nextPlatforms,
+          [platform]:
+            platform === 'sermon_audio'
+              ? { ...current, speakerName: null, speakerID: null }
+              : { ...current, speakerName: null, speakerId: null },
+        };
+      } else {
+        nextPlatforms = {
+          ...nextPlatforms,
+          [platform]: { ...current, speakerName: value.speakerName ?? '' },
+        };
+      }
+    }
+
+    const trimmed = nextSpeakerName.trim();
+    setSharedLetsChurchSpeakerError(null);
+
+    if (!(useShared && trimmed && value.targets.includes('lets_church'))) {
+      onChange({
+        ...value,
+        speakerName: trimmed === '' ? undefined : trimmed,
+        platforms: nextPlatforms,
+      });
+      return;
+    }
+
+    void (async () => {
+      const resolved = await resolveLetsChurchSpeakerByName(trimmed);
+      if (!resolved) {
+        setSharedLetsChurchSpeakerError(
+          "Couldn't create or match a Let's Church speaker for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church speaker");
+      } else {
+        clearUploadFieldError('speakerName');
+        clearUploadFieldError('lets_church.speakerId');
+      }
+      onChange({
+        ...value,
+        speakerName: trimmed,
+        platforms: {
+          ...nextPlatforms,
+          lets_church: {
+            ...nextPlatforms.lets_church,
+            speakerName: null,
+            // Keep `null` when rematch fails so PATCH still clears a prior override id.
+            speakerId: resolved?.id ?? null,
+          },
+        },
+      });
+    })();
+  };
+
+  /**
+   * Finds a Let's Church channel speaker by exact display name.
+   * @param name - Speaker display name from the shared / SermonAudio picker.
+   * @returns Matching LC speaker option, or `null` when none / request fails.
+   */
+  const findLetsChurchSpeakerByName = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/speakers', { cache: 'no-store' });
+      if (!response.ok) return null;
+      const payload = (await response.json()) as ApiResponse<
+        Array<{ id: string; name: string }>
+      >;
+      const speakers = Array.isArray(payload.data) ? payload.data : [];
+      const needle = trimmed.toLowerCase();
+      return (
+        speakers.find((speaker) => speaker.name.trim().toLowerCase() === needle) ?? null
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Creates a Let's Church channel speaker.
+   * @param name - Display name to create.
+   * @returns Created speaker, or `null` when the request fails.
+   */
+  const createLetsChurchSpeaker = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/speakers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as ApiResponse<{
+        id: string;
+        name: string;
+      }> & { message?: string };
+      if (!response.ok || !payload.data?.id) {
+        return null;
+      }
+      return { id: payload.data.id, name: payload.data.name || trimmed };
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Resolves a Let's Church speaker by name, creating one when missing.
+   * @param name - Shared speaker display name.
+   * @returns Existing or newly created speaker, or `null` on failure.
+   */
+  const resolveLetsChurchSpeakerByName = async (
+    name: string
+  ): Promise<{ id: string; name: string } | null> => {
+    const matched = await findLetsChurchSpeakerByName(name);
+    if (matched) return matched;
+    return createLetsChurchSpeaker(name);
+  };
+
+  const applySharedSpeakerFromSermonAudio = async (next: {
+    speakerName: string;
+    speakerID?: number;
+  }) => {
+    if (!value) return;
+    clearUploadFieldError('speakerName');
+    clearUploadFieldError('sermon_audio.speakerName');
+    clearUploadFieldError('lets_church.speakerId');
+    setSharedLetsChurchSpeakerError(null);
+
+    const trimmedName = next.speakerName.trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      sermon_audio: {
+        ...value.platforms.sermon_audio,
+        speakerName: null,
+        // `null` clears a prior catalog id on save (JSON omits `undefined`).
+        speakerID: next.speakerID ?? null,
+      },
+    };
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSpeakerByName(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSpeakerError(
+          "Couldn't create or match a Let's Church speaker for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church speaker");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          speakerName: null,
+          speakerId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          speakerName: null,
+          speakerId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      speakerName: trimmedName === '' ? undefined : trimmedName,
+      platforms: nextPlatforms,
+    });
+  };
+
+  /**
+   * Finds a Let's Church channel series by exact title.
+   * @param title - Series title from the shared picker.
+   * @returns Matching LC series, or `null` when none / request fails.
+   */
+  const findLetsChurchSeriesByTitle = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/series', { cache: 'no-store' });
+      if (!response.ok) return null;
+      const payload = (await response.json()) as ApiResponse<
+        Array<{ id: string; title: string }>
+      >;
+      const rows = Array.isArray(payload.data) ? payload.data : [];
+      const needle = trimmed.toLowerCase();
+      return rows.find((row) => row.title.trim().toLowerCase() === needle) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Creates a Let's Church channel series.
+   * @param title - Display title to create.
+   * @returns Created series, or `null` when the request fails.
+   */
+  const createLetsChurchSeries = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    try {
+      const response = await fetch('/api/platforms/lets-church/series', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as ApiResponse<{
+        id: string;
+        title: string;
+      }> & { message?: string };
+      if (!response.ok || !payload.data?.id) return null;
+      return { id: payload.data.id, title: payload.data.title || trimmed };
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Resolves a Let's Church series by title, creating one when missing.
+   * @param title - Shared series display name.
+   * @returns Existing or newly created series, or `null` on failure.
+   */
+  const resolveLetsChurchSeriesByTitle = async (
+    title: string
+  ): Promise<{ id: string; title: string } | null> => {
+    const matched = await findLetsChurchSeriesByTitle(title);
+    if (matched) return matched;
+    return createLetsChurchSeries(title);
+  };
+
+  /**
+   * Best-effort SermonAudio series match by exact title (search, then recent).
+   * @param title - Series title from the shared picker.
+   * @returns Matching SA series option, or `null` when none / request fails.
+   */
+  const findSermonAudioSeriesByTitle = async (
+    title: string
+  ): Promise<{ seriesID: number; title: string } | null> => {
+    const trimmed = title.trim();
+    if (!trimmed) return null;
+    const needle = trimmed.toLowerCase();
+    const matchIn = (rows: Array<{ seriesID: number; title: string }>) =>
+      rows.find((row) => row.title.trim().toLowerCase() === needle) ?? null;
+    try {
+      const searchRes = await fetch(
+        `/api/platforms/sermon-audio/series/search?q=${encodeURIComponent(trimmed)}`,
+        { cache: 'no-store' }
+      );
+      if (searchRes.ok) {
+        const payload = (await searchRes.json()) as ApiResponse<
+          Array<{ seriesID: number; title: string }>
+        >;
+        const matched = matchIn(Array.isArray(payload.data) ? payload.data : []);
+        if (matched) return matched;
+      }
+      const recentRes = await fetch('/api/platforms/sermon-audio/series/recent', {
+        cache: 'no-store',
+      });
+      if (!recentRes.ok) return null;
+      const recentPayload = (await recentRes.json()) as ApiResponse<
+        Array<{ seriesID: number; title: string }>
+      >;
+      return matchIn(Array.isArray(recentPayload.data) ? recentPayload.data : []);
+    } catch {
+      return null;
+    }
+  };
+
+  const setUseSharedSeries = (useShared: boolean) => {
+    if (!value) return;
+
+    let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextSeriesName = value.seriesName ?? '';
+    if (useShared) {
+      for (const platform of DRAFT_SERIES_PLATFORM_ORDER) {
+        if (!selectedSeriesPlatforms.includes(platform)) continue;
+        if (platform === 'youtube') {
+          const title = nextPlatforms.youtube?.playlistTitles?.find(
+            (t) => typeof t === 'string' && t.trim() !== ''
+          );
+          if (title) {
+            nextSeriesName = title;
+            break;
+          }
+        } else if (platform === 'sermon_audio') {
+          const override = nextPlatforms.sermon_audio?.subtitle;
+          if (override === undefined || override === null) continue;
+          const trimmedOverride = override.trim();
+          if (!trimmedOverride) continue;
+          nextSeriesName = trimmedOverride;
+          break;
+        } else {
+          const override = nextPlatforms.lets_church?.seriesTitle;
+          if (override === undefined || override === null) continue;
+          const trimmedOverride = override.trim();
+          if (!trimmedOverride) continue;
+          nextSeriesName = trimmedOverride;
+          break;
+        }
+      }
+    }
+
+    for (const platform of selectedSeriesPlatforms) {
+      if (platform === 'youtube') {
+        nextPlatforms = {
+          ...nextPlatforms,
+          youtube: useShared
+            ? {
+                ...nextPlatforms.youtube,
+                // Clear override-era playlist ids so upload creates from shared title
+                // instead of preferring a stale platform-specific playlist.
+                playlistTitles: null,
+                playlistIds: null,
+              }
+            : {
+                ...nextPlatforms.youtube,
+                playlistTitles: value.seriesName?.trim() ? [value.seriesName.trim()] : [],
+              },
+        };
+      } else if (platform === 'sermon_audio') {
+        nextPlatforms = {
+          ...nextPlatforms,
+          sermon_audio: useShared
+            ? { ...nextPlatforms.sermon_audio, subtitle: null, seriesID: null }
+            : { ...nextPlatforms.sermon_audio, subtitle: value.seriesName ?? '' },
+        };
+      } else {
+        nextPlatforms = {
+          ...nextPlatforms,
+          lets_church: useShared
+            ? { ...nextPlatforms.lets_church, seriesTitle: null, seriesId: null }
+            : { ...nextPlatforms.lets_church, seriesTitle: value.seriesName ?? '' },
+        };
+      }
+    }
+
+    const trimmed = nextSeriesName.trim();
+    setSharedLetsChurchSeriesError(null);
+
+    if (!(useShared && trimmed && value.targets.includes('lets_church'))) {
+      onChange({
+        ...value,
+        seriesName: trimmed === '' ? undefined : trimmed,
+        platforms: nextPlatforms,
+      });
+      return;
+    }
+
+    void (async () => {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmed);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      onChange({
+        ...value,
+        seriesName: trimmed,
+        platforms: {
+          ...nextPlatforms,
+          lets_church: {
+            ...nextPlatforms.lets_church,
+            seriesTitle: null,
+            // Keep `null` when rematch fails so PATCH still clears a prior override id.
+            seriesId: resolved?.id ?? null,
+          },
+        },
+      });
+    })();
+  };
+
+  /**
+   * Applies a shared series selection from the YouTube playlist picker.
+   * @param next - Playlist id and/or title from the combobox.
+   */
+  const applySharedSeriesFromYouTube = async (next: {
+    playlistId?: string;
+    playlistTitle?: string;
+  }) => {
+    if (!value) return;
+    setSharedLetsChurchSeriesError(null);
+
+    const trimmedName = (next.playlistTitle ?? '').trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      youtube: {
+        ...value.platforms.youtube,
+        playlistTitles: null,
+        playlistIds: next.playlistId ? [next.playlistId] : null,
+      },
+    };
+
+    if (trimmedName && value.targets.includes('sermon_audio')) {
+      const matched = await findSermonAudioSeriesByTitle(trimmedName);
+      nextPlatforms = {
+        ...nextPlatforms,
+        sermon_audio: {
+          ...value.platforms.sermon_audio,
+          subtitle: null,
+          seriesID: matched?.seriesID ?? null,
+        },
+      };
+    } else if (value.targets.includes('sermon_audio')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        sermon_audio: {
+          ...value.platforms.sermon_audio,
+          subtitle: null,
+          seriesID: null,
+        },
+      };
+    }
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      seriesName: trimmedName === '' ? undefined : trimmedName,
+      platforms: nextPlatforms,
+    });
+  };
+
+  /**
+   * Applies a shared series selection from the SermonAudio series picker.
+   * @param next - Series title and optional SA series id.
+   */
+  const applySharedSeriesFromSermonAudio = async (next: {
+    subtitle: string;
+    seriesID?: number;
+  }) => {
+    if (!value) return;
+    setSharedLetsChurchSeriesError(null);
+
+    const trimmedName = next.subtitle.trim();
+    let nextPlatforms: DraftPlatforms = {
+      ...value.platforms,
+      sermon_audio: {
+        ...value.platforms.sermon_audio,
+        subtitle: null,
+        seriesID: next.seriesID ?? null,
+      },
+    };
+
+    if (value.targets.includes('youtube')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        youtube: {
+          ...value.platforms.youtube,
+          // Shared mode: name lives on root `seriesName`; upload creates from title when no id.
+          playlistTitles: null,
+          playlistIds: null,
+        },
+      };
+    }
+
+    if (trimmedName && value.targets.includes('lets_church')) {
+      const resolved = await resolveLetsChurchSeriesByTitle(trimmedName);
+      if (!resolved) {
+        setSharedLetsChurchSeriesError(
+          "Couldn't create or match a Let's Church series for this name. Try again, or uncheck shared metadata."
+        );
+        toast.error("Couldn't create Let's Church series");
+      }
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: resolved?.id,
+        },
+      };
+    } else if (value.targets.includes('lets_church')) {
+      nextPlatforms = {
+        ...nextPlatforms,
+        lets_church: {
+          ...value.platforms.lets_church,
+          seriesTitle: null,
+          seriesId: undefined,
+        },
+      };
+    }
+
+    onChange({
+      ...value,
+      seriesName: trimmedName === '' ? undefined : trimmedName,
+      platforms: nextPlatforms,
+    });
+  };
+
   const updateTagOverridePlatformFields = (
     platform: TagOverridePlatform,
     patch: Partial<TagOverridePatch>
@@ -1998,24 +2787,26 @@ export function DraftMetadataModal({
 
     if (field === 'tags') {
       let nextPlatforms: DraftPlatforms = { ...value.platforms };
+      let nextTags = value.tags;
+      if (useShared) {
+        for (const platform of DRAFT_TAGS_OVERRIDE_PLATFORM_ORDER) {
+          if (!selectedTagPlatforms.includes(platform)) continue;
+          const override = nextPlatforms[platform]?.tagsOverride;
+          if (override !== undefined && override !== null) {
+            nextTags = [...override];
+            break;
+          }
+        }
+      }
       for (const platform of selectedTagPlatforms) {
         const current = nextPlatforms[platform] ?? {};
-        let next: DraftPlatforms[TagOverridePlatform];
-
-        if (useShared) {
-          const { tagsOverride, ...rest } = current;
-          next =
-            Object.keys(rest).length > 0
-              ? (rest as NonNullable<DraftPlatforms[TagOverridePlatform]>)
-              : undefined;
-        } else {
-          next = { ...current, tagsOverride: [...value.tags] };
-        }
-
+        const next: DraftPlatforms[TagOverridePlatform] = useShared
+          ? { ...current, tagsOverride: null }
+          : { ...current, tagsOverride: [...value.tags] };
         nextPlatforms = { ...nextPlatforms, [platform]: next };
       }
 
-      onChange({ ...value, platforms: nextPlatforms });
+      onChange({ ...value, tags: nextTags, platforms: nextPlatforms });
       if (useShared) {
         setPlatformOverrideTagInput({});
       }
@@ -2024,90 +2815,109 @@ export function DraftMetadataModal({
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
     if (field === 'title') {
+      let nextTitle = value.title;
+      if (useShared) {
+        for (const platform of DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER) {
+          if (!selectedTitleTargetPlatforms.includes(platform)) continue;
+          const override = nextPlatforms[platform]?.titleOverride;
+          if (override !== undefined && override !== null) {
+            nextTitle = override;
+            break;
+          }
+        }
+      }
       for (const platform of selectedTitleTargetPlatforms) {
         const current = nextPlatforms[platform] ?? {};
-        let next: DraftPlatforms[TitleTargetPlatform];
-
-        if (useShared) {
-          const { titleOverride, ...rest } = current;
-          next =
-            Object.keys(rest).length > 0
-              ? (rest as NonNullable<DraftPlatforms[TitleTargetPlatform]>)
-              : undefined;
-        } else {
-          next = { ...current, titleOverride: value.title };
-        }
-
+        const next: DraftPlatforms[TitleTargetPlatform] = useShared
+          ? { ...current, titleOverride: null }
+          : { ...current, titleOverride: value.title };
         nextPlatforms = { ...nextPlatforms, [platform]: next };
       }
 
-      onChange({ ...value, platforms: nextPlatforms });
+      onChange({ ...value, title: nextTitle, platforms: nextPlatforms });
       return;
     }
 
+    let nextDescription = value.description;
+    if (useShared) {
+      for (const platform of DRAFT_DESCRIPTION_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedOverridePlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.descriptionOverride;
+        if (override !== undefined && override !== null) {
+          nextDescription = override;
+          break;
+        }
+      }
+    }
     for (const platform of selectedOverridePlatforms) {
       const current = nextPlatforms[platform] ?? {};
-      let next: DraftPlatforms[OverridePlatform];
-
-      if (useShared) {
-        const { descriptionOverride, ...rest } = current;
-        next =
-          Object.keys(rest).length > 0
-            ? (rest as NonNullable<DraftPlatforms[OverridePlatform]>)
-            : undefined;
-      } else {
-        next = { ...current, descriptionOverride: value.description };
-      }
-
+      const next: DraftPlatforms[OverridePlatform] = useShared
+        ? { ...current, descriptionOverride: null }
+        : { ...current, descriptionOverride: value.description };
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({ ...value, description: nextDescription, platforms: nextPlatforms });
   };
 
   const setUseSharedVisibility = (useShared: boolean) => {
     if (!value) return;
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextVisibility = value.visibility;
+    if (useShared) {
+      for (const platform of DRAFT_VISIBILITY_OVERRIDE_PLATFORM_ORDER) {
+        if (!selectedPrivacyPlatforms.includes(platform)) continue;
+        const override = nextPlatforms[platform]?.visibilityOverride;
+        if (override !== undefined && override !== null) {
+          nextVisibility = override;
+          break;
+        }
+      }
+    }
     for (const platform of selectedPrivacyPlatforms) {
       const current = nextPlatforms[platform] ?? {};
-      let next: DraftPlatforms[PrivacyPlatform];
-
-      if (useShared) {
-        const { visibilityOverride, ...rest } = current;
-        next =
-          Object.keys(rest).length > 0
-            ? (rest as NonNullable<DraftPlatforms[PrivacyPlatform]>)
-            : undefined;
-      } else {
-        next = { ...current, visibilityOverride: value.visibility };
-      }
-
+      const next: DraftPlatforms[PrivacyPlatform] = useShared
+        ? { ...current, visibilityOverride: null }
+        : { ...current, visibilityOverride: value.visibility };
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({ ...value, visibility: nextVisibility, platforms: nextPlatforms });
   };
 
   const setUseSharedThumbnail = (useShared: boolean) => {
     if (!value) return;
 
     let nextPlatforms: DraftPlatforms = { ...value.platforms };
+    let nextThumbKey = value.thumbnailR2Key;
+    let nextThumbType = value.thumbnailContentType;
+    let nextThumbPreview = value.thumbnailPreviewUrl;
+    if (useShared) {
+      for (const platform of DRAFT_THUMBNAIL_PLATFORM_ORDER) {
+        if (!selectedThumbnailPlatforms.includes(platform)) continue;
+        const fields = nextPlatforms[platform];
+        if (!fields || !('thumbnailR2KeyOverride' in fields)) continue;
+        const key = fields.thumbnailR2KeyOverride;
+        if (key === undefined || key === null) continue;
+        nextThumbKey = key === '' ? undefined : key;
+        const type = fields.thumbnailContentTypeOverride;
+        nextThumbType =
+          type === undefined || type === null || type === '' ? undefined : type;
+        nextThumbPreview = fields.thumbnailPreviewUrlOverride;
+        break;
+      }
+    }
     for (const platform of selectedThumbnailPlatforms) {
       const current = nextPlatforms[platform] ?? {};
       let next: DraftPlatforms[DraftThumbnailPlatform];
 
       if (useShared) {
-        const {
-          thumbnailR2KeyOverride: _thumbnailR2KeyOverride,
-          thumbnailContentTypeOverride: _thumbnailContentTypeOverride,
-          thumbnailPreviewUrlOverride: _thumbnailPreviewUrlOverride,
-          ...rest
-        } = current;
         next = {
-          ...rest,
+          ...current,
           thumbnailR2KeyOverride: null,
           thumbnailContentTypeOverride: null,
+          thumbnailPreviewUrlOverride: undefined,
         };
       } else {
         next = {
@@ -2121,7 +2931,13 @@ export function DraftMetadataModal({
       nextPlatforms = { ...nextPlatforms, [platform]: next };
     }
 
-    onChange({ ...value, platforms: nextPlatforms });
+    onChange({
+      ...value,
+      thumbnailR2Key: nextThumbKey,
+      thumbnailContentType: nextThumbType,
+      thumbnailPreviewUrl: nextThumbPreview,
+      platforms: nextPlatforms,
+    });
     if (useShared) {
       setThumbnailFileNames((prev) => {
         const next = { ...prev };
@@ -2198,6 +3014,23 @@ export function DraftMetadataModal({
     },
     [onChange, value]
   );
+
+  useEffect(() => {
+    if (!value || !showSermonAudioFields) return;
+    if (needsSermonAudioShortTitle(sermonAudioEffectiveTitleText)) return;
+    // Auto-clear only a leftover non-empty short title when the field is hidden.
+    // Skip if already cleared (`''` / `null` / omitted) so we do not fight the input onChange.
+    // Use `null` (not `undefined`) so PATCH includes an explicit clear sentinel.
+    const existing = sermonAudioFields?.displayTitle;
+    if (existing == null || existing.trim() === '') return;
+    updateSermonAudioFields({ displayTitle: null });
+  }, [
+    value,
+    showSermonAudioFields,
+    sermonAudioFields?.displayTitle,
+    sermonAudioEffectiveTitleText,
+    updateSermonAudioFields,
+  ]);
 
   const updateYouTubeFields = useCallback(
     (patch: Partial<YouTubeDraftFields>) => {
@@ -2392,7 +3225,6 @@ export function DraftMetadataModal({
     'defaultAudioLanguage',
     youtubeAccountDefaults?.defaultAudioLanguage
   );
-  const youtubeRecordingDateValue = youtubeFields?.recordingDate ?? '';
   const youtubeLicenseValue = youtubeFields?.license ?? youtubeAccountDefaults?.license;
   const youtubeEmbeddableValue = youtubeFields?.embeddable ?? youtubeAccountDefaults?.embeddable;
   const youtubeNotifySubscribersValue = youtubeFields?.notifySubscribers !== false;
@@ -2789,6 +3621,8 @@ export function DraftMetadataModal({
       title: value.title,
       description: value.description,
       tags: value.tags,
+      recordedDate: value.recordedDate,
+      speakerName: value.speakerName,
       visibility: value.visibility,
       targets: value.targets,
       platforms: value.platforms,
@@ -3773,23 +4607,6 @@ export function DraftMetadataModal({
 
   const youtubePlatformFieldsSection = (
     <>
-      <div>
-        <label htmlFor="draft-youtube-playlist" className="text-sm font-medium text-foreground">
-          Playlist
-        </label>
-        <YouTubePlaylistCombobox
-          id="draft-youtube-playlist"
-          playlistId={youtubePlaylistId}
-          playlistTitle={youtubePlaylistTitle}
-          onPlaylistChange={(next) => {
-            updateYouTubeFields({
-              playlistIds: next.playlistId ? [next.playlistId] : [],
-              playlistTitles: next.playlistTitle ? [next.playlistTitle] : [],
-            });
-          }}
-          className={fieldBorderClass('youtube.playlistIds')}
-        />
-      </div>
       <div className="space-y-2">
         <button
           type="button"
@@ -3862,33 +4679,6 @@ export function DraftMetadataModal({
                 }
                 className={fieldBorderClass('youtube.defaultAudioLanguage')}
               />
-            </div>
-
-            <div className="space-y-3">
-              <p className="text-sm font-medium text-foreground">Recording date</p>
-              <div className="flex gap-2">
-                <input
-                  id="draft-youtube-recording-date"
-                  type="date"
-                  aria-label="Recording date"
-                  value={youtubeRecordingDateValue}
-                  onChange={(event) =>
-                    updateYouTubeFields({
-                      recordingDate: event.target.value || undefined,
-                    })
-                  }
-                  className={cn(fieldBorderClass('youtube.recordingDate'), 'flex-1')}
-                />
-                {youtubeRecordingDateValue !== '' ? (
-                  <button
-                    type="button"
-                    className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
-                    onClick={() => updateYouTubeFields({ recordingDate: undefined })}
-                  >
-                    Clear
-                  </button>
-                ) : null}
-              </div>
             </div>
 
             <div className="space-y-3">
@@ -4286,45 +5076,6 @@ export function DraftMetadataModal({
   const sermonAudioPlatformFieldsSection = (
     <>
       <div>
-        <label htmlFor="draft-sermon-audio-speaker" className="text-sm font-medium text-foreground">
-          Speaker
-          <RequiredFieldMarker />
-        </label>
-        <SermonAudioSpeakerCombobox
-          id="draft-sermon-audio-speaker"
-          speakerName={sermonAudioFields?.speakerName ?? ''}
-          speakerID={sermonAudioFields?.speakerID}
-          required
-          onSpeakerChange={(next) => {
-            clearUploadFieldError('sermon_audio.speakerName');
-            updateSermonAudioFields(next);
-          }}
-          invalid={uploadFieldErrors.has('sermon_audio.speakerName')}
-          className={fieldBorderClass('sermon_audio.speakerName')}
-        />
-      </div>
-      <div>
-        <label
-          htmlFor="draft-sermon-audio-preach-date"
-          className="text-sm font-medium text-foreground"
-        >
-          Date Recorded
-          <RequiredFieldMarker />
-        </label>
-        <input
-          id="draft-sermon-audio-preach-date"
-          type="date"
-          value={sermonAudioFields?.preachDate ?? ''}
-          required
-          onChange={(event) => {
-            clearUploadFieldError('sermon_audio.preachDate');
-            updateSermonAudioFields({ preachDate: event.target.value });
-          }}
-          aria-invalid={uploadFieldErrors.has('sermon_audio.preachDate')}
-          className={fieldBorderClass('sermon_audio.preachDate')}
-        />
-      </div>
-      <div>
         <label
           htmlFor="draft-sermon-audio-event-type"
           className="text-sm font-medium text-foreground"
@@ -4433,20 +5184,6 @@ export function DraftMetadataModal({
         <p className="mt-1 text-xs text-muted-foreground">
           Sermon language cannot be changed once media is uploaded.
         </p>
-      </div>
-      <div>
-        <label htmlFor="draft-sermon-audio-series" className="text-sm font-medium text-foreground">
-          Series
-        </label>
-        <SermonAudioSeriesCombobox
-          id="draft-sermon-audio-series"
-          seriesTitle={sermonAudioFields?.subtitle ?? ''}
-          seriesID={sermonAudioFields?.seriesID}
-          onSeriesChange={(next) => {
-            updateSermonAudioFields(next);
-          }}
-          className={fieldBorderClass('sermon_audio.subtitle')}
-        />
       </div>
       <div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -4588,44 +5325,6 @@ export function DraftMetadataModal({
   const letsChurchPlatformFieldsSection = (
     <>
       <div>
-        <label htmlFor="draft-lets-church-speaker" className="text-sm font-medium text-foreground">
-          Speaker
-          <RequiredFieldMarker />
-        </label>
-        <LetsChurchSpeakerCombobox
-          id="draft-lets-church-speaker"
-          speakerName={letsChurchFields?.speakerName ?? ''}
-          speakerId={letsChurchFields?.speakerId}
-          required
-          onSpeakerChange={(next) => {
-            clearUploadFieldError('lets_church.speakerId');
-            updateLetsChurchFields({
-              speakerId: next.speakerId,
-              speakerName: next.speakerName,
-            });
-          }}
-          invalid={uploadFieldErrors.has('lets_church.speakerId')}
-          className={fieldBorderClass('lets_church.speakerId')}
-        />
-      </div>
-      <div>
-        <label htmlFor="draft-lets-church-series" className="text-sm font-medium text-foreground">
-          Series
-        </label>
-        <LetsChurchSeriesCombobox
-          id="draft-lets-church-series"
-          seriesTitle={letsChurchFields?.seriesTitle ?? ''}
-          seriesId={letsChurchFields?.seriesId}
-          onSeriesChange={(next) =>
-            updateLetsChurchFields({
-              seriesId: next?.seriesId,
-              seriesTitle: next?.seriesTitle,
-            })
-          }
-          className={fieldBorderClass('lets_church.seriesId')}
-        />
-      </div>
-      <div>
         <label htmlFor="draft-lets-church-license" className="text-sm font-medium text-foreground">
           License
         </label>
@@ -4667,7 +5366,10 @@ export function DraftMetadataModal({
             aria-pressed={letsChurchPublishMode === 'now'}
             onClick={() => {
               setLetsChurchPublishMode('now');
-              updateLetsChurchFields({ scheduledPublishAt: undefined });
+              updateLetsChurchFields({
+                scheduledPublishAt: undefined,
+                publishedAt: undefined,
+              });
             }}
             className={cn(
               'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
@@ -4688,6 +5390,7 @@ export function DraftMetadataModal({
                 datetimeLocalValueToIso(defaultLetsChurchScheduleLocalValue());
               updateLetsChurchFields({
                 publishedAt: undefined,
+                dateOverride: null,
                 scheduledPublishAt: nextSchedule,
               });
             }}
@@ -4702,23 +5405,10 @@ export function DraftMetadataModal({
           </button>
         </div>
         {letsChurchPublishMode === 'now' ? (
-          <div>
-            <label
-              htmlFor="draft-lets-church-published-at"
-              className="text-sm font-medium text-foreground"
-            >
-              Published Date
-            </label>
-            <input
-              id="draft-lets-church-published-at"
-              type="date"
-              value={toDateInputValue(letsChurchFields?.publishedAt)}
-              onChange={(event) =>
-                updateLetsChurchFields({ publishedAt: dateInputValueToStored(event.target.value) })
-              }
-              className={fieldBorderClass('lets_church.publishedAt')}
-            />
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Published date uses the shared date above the title
+            {showPerPlatformDate ? ' (or the Let\'s Church date when set per platform)' : ''}.
+          </p>
         ) : (
           <div>
             <label
@@ -4872,8 +5562,13 @@ export function DraftMetadataModal({
                         />
                         {item.platforms.map((platform) => {
                           const retryKey = `${item.uploadJobId}:${platform.platform}`;
-                          const isExpired =
-                            platform.status === 'failed' && item.r2FileAvailable === false;
+                          const needsReupload = platformUploadNeedsSourceReupload({
+                            platform: platform.platform,
+                            status: platform.status,
+                            r2FileAvailable: item.r2FileAvailable,
+                            platformVideoId: platform.platformVideoId,
+                            errorMessage: platform.errorMessage,
+                          });
                           return (
                             <div
                               key={retryKey}
@@ -4889,7 +5584,7 @@ export function DraftMetadataModal({
                               {platform.errorMessage ? (
                                 <p className="mt-1 text-xs text-red-600">{platform.errorMessage}</p>
                               ) : null}
-                              {isExpired ? (
+                              {needsReupload ? (
                                 <p className="mt-1 text-xs font-medium text-amber-600">
                                   Video file expired — please re-upload
                                 </p>
@@ -4903,9 +5598,32 @@ export function DraftMetadataModal({
                                 retryBusy={retryingUploadKey === retryKey}
                                 disabled={retryingUploadKey !== null}
                               />
+                              <UploadHistoryLetsChurchAttributionRetry
+                                platform={platform.platform}
+                                status={platform.status}
+                                errorMessage={platform.errorMessage}
+                                onRetry={() => retrySpeakerAttribution(item.uploadJobId)}
+                                retryBusy={
+                                  retryingUploadKey ===
+                                  `${item.uploadJobId}:lets_church:speaker-attribution`
+                                }
+                                disabled={retryingUploadKey !== null}
+                              />
+                              <UploadHistorySermonAudioPublishRetry
+                                platform={platform.platform}
+                                status={platform.status}
+                                platformVideoId={platform.platformVideoId}
+                                errorMessage={platform.errorMessage}
+                                onRetry={() => retrySermonAudioPublish(item.uploadJobId)}
+                                retryBusy={
+                                  retryingUploadKey ===
+                                  `${item.uploadJobId}:sermon_audio:publish`
+                                }
+                                disabled={retryingUploadKey !== null}
+                              />
                               {platform.status === 'failed' &&
                               !(item.status === 'failed') &&
-                              !isExpired ? (
+                              !needsReupload ? (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {platform.retryReason}
                                 </p>
@@ -5059,11 +5777,17 @@ export function DraftMetadataModal({
                           checked={backupNaming.yearFolderEnabled ?? true}
                           onChange={(event) => {
                             const enabled = event.target.checked;
-                            updateBackupNaming({
+                            if (!value) return;
+                            const nextNaming = normalizeBackupFileNameSettings({
+                              ...backupNaming,
                               yearFolderEnabled: enabled,
-                              ...(enabled && !backupNaming.datePrefixDate
-                                ? { datePrefixDate: todayCalendarDateString() }
+                            });
+                            onChange({
+                              ...value,
+                              ...(enabled && !(value.recordedDate ?? '').trim()
+                                ? { recordedDate: todayCalendarDateString() }
                                 : {}),
+                              backupNaming: nextNaming,
                             });
                           }}
                         />
@@ -5075,106 +5799,98 @@ export function DraftMetadataModal({
                           checked={backupNaming.datePrefixEnabled ?? true}
                           onChange={(event) => {
                             const enabled = event.target.checked;
-                            updateBackupNaming({
+                            if (!value) return;
+                            const nextNaming = normalizeBackupFileNameSettings({
+                              ...backupNaming,
                               datePrefixEnabled: enabled,
-                              ...(enabled && !backupNaming.datePrefixDate
-                                ? { datePrefixDate: todayCalendarDateString() }
+                            });
+                            onChange({
+                              ...value,
+                              ...(enabled && !(value.recordedDate ?? '').trim()
+                                ? { recordedDate: todayCalendarDateString() }
                                 : {}),
+                              backupNaming: nextNaming,
                             });
                           }}
                         />
                         Include date prefix
                       </label>
                     </div>
-                    {showBackupDatePicker ? (
+                    {showBackupDateFormatControls && backupNaming.datePrefixEnabled !== false ? (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <p className="w-full text-xs text-muted-foreground">
+                          Date comes from the shared date above the title
+                          {showPerPlatformDate
+                            ? ' (or the per-destination date when set separately)'
+                            : ''}
+                          .
+                        </p>
                         <div className="flex items-center gap-2">
                           <label
-                            htmlFor="backup-date-prefix"
+                            htmlFor="backup-date-format"
                             className="text-xs text-muted-foreground"
                           >
-                            Date
+                            Date format
                           </label>
-                          <input
-                            id="backup-date-prefix"
-                            type="date"
-                            value={effectiveBackupDatePrefix}
-                            onChange={(event) =>
-                              updateBackupNaming({ datePrefixDate: event.target.value })
+                          <Select
+                            value={backupNaming.dateFormat ?? 'YYYYMMDD'}
+                            onValueChange={(next) =>
+                              updateBackupNaming({ dateFormat: next as BackupDateFormat })
                             }
-                            className="rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground"
-                          />
+                          >
+                            <SelectTrigger id="backup-date-format" className="h-8 w-[9.5rem]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {BACKUP_DATE_FORMAT_OPTIONS.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        {backupNaming.datePrefixEnabled !== false ? (
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <div className="flex items-center gap-2">
-                              <label
-                                htmlFor="backup-date-format"
-                                className="text-xs text-muted-foreground"
-                              >
-                                Date format
-                              </label>
-                              <Select
-                                value={backupNaming.dateFormat ?? 'YYYYMMDD'}
-                                onValueChange={(next) =>
-                                  updateBackupNaming({ dateFormat: next as BackupDateFormat })
-                                }
-                              >
-                                <SelectTrigger id="backup-date-format" className="h-8 w-[9.5rem]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {BACKUP_DATE_FORMAT_OPTIONS.map((option) => (
-                                    <SelectItem key={option.value} value={option.value}>
-                                      {option.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <label className="inline-flex items-center gap-2 text-sm text-foreground">
-                              <input
-                                type="checkbox"
-                                checked={backupNaming.dateSuffixEnabled === true}
-                                onChange={(event) => {
-                                  const enabled = event.target.checked;
-                                  updateBackupNaming({
-                                    dateSuffixEnabled: enabled,
-                                    ...(enabled && !backupNaming.dateSuffix
-                                      ? { dateSuffix: 'AM' }
-                                      : {}),
-                                  });
-                                }}
-                              />
-                              Include date suffix
+                        <label className="inline-flex items-center gap-2 text-sm text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={backupNaming.dateSuffixEnabled === true}
+                            onChange={(event) => {
+                              const enabled = event.target.checked;
+                              updateBackupNaming({
+                                dateSuffixEnabled: enabled,
+                                ...(enabled && !backupNaming.dateSuffix
+                                  ? { dateSuffix: 'AM' }
+                                  : {}),
+                              });
+                            }}
+                          />
+                          Include date suffix
+                        </label>
+                        {backupNaming.dateSuffixEnabled ? (
+                          <div className="flex items-center gap-2">
+                            <label
+                              htmlFor="backup-date-suffix"
+                              className="text-xs text-muted-foreground"
+                            >
+                              Date suffix
                             </label>
-                            {backupNaming.dateSuffixEnabled ? (
-                              <div className="flex items-center gap-2">
-                                <label
-                                  htmlFor="backup-date-suffix"
-                                  className="text-xs text-muted-foreground"
-                                >
-                                  Date suffix
-                                </label>
-                                <Select
-                                  value={backupNaming.dateSuffix ?? 'AM'}
-                                  onValueChange={(next) =>
-                                    updateBackupNaming({ dateSuffix: next as BackupDateSuffix })
-                                  }
-                                >
-                                  <SelectTrigger id="backup-date-suffix" className="h-8 w-[6.5rem]">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {BACKUP_DATE_SUFFIX_OPTIONS.map((option) => (
-                                      <SelectItem key={option.value} value={option.value}>
-                                        {option.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            ) : null}
+                            <Select
+                              value={backupNaming.dateSuffix ?? 'AM'}
+                              onValueChange={(next) =>
+                                updateBackupNaming({ dateSuffix: next as BackupDateSuffix })
+                              }
+                            >
+                              <SelectTrigger id="backup-date-suffix" className="h-8 w-[6.5rem]">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {BACKUP_DATE_SUFFIX_OPTIONS.map((option) => (
+                                  <SelectItem key={option.value} value={option.value}>
+                                    {option.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </div>
                         ) : null}
                       </div>
@@ -5312,6 +6028,116 @@ export function DraftMetadataModal({
               </DraftModalCard>
             ) : null}
             <DraftModalCard>
+              {showDateField ? (
+                <div className="mb-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label
+                      htmlFor="edit-recorded-date"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      Date
+                      {dateFieldRequired ? <RequiredFieldMarker /> : null}
+                    </label>
+                    {showDateSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedDateGlobally}
+                        onChange={setUseSharedDate}
+                        hint="When checked, all selected targets share one date. Uncheck to set a date per platform."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformDate ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedDateTargetPlatforms.map((platform) => {
+                        const platformFields = value.platforms[platform];
+                        const fieldKey = `recordedDate:${platform}` as DraftUploadFieldKey;
+                        const platformDate =
+                          platformFields?.dateOverride ?? value.recordedDate ?? '';
+                        return (
+                          <div key={platform}>
+                            <label
+                              htmlFor={`edit-recorded-date-${platform}`}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                            >
+                              <span className="sr-only">Date — </span>
+                              <TitleTargetPlatformLabel
+                                platform={platform}
+                                isShort={platform === 'youtube' ? youtubeIsShort : undefined}
+                              />
+                            </label>
+                            <div className="mt-1 flex gap-2">
+                              <input
+                                id={`edit-recorded-date-${platform}`}
+                                type="date"
+                                value={platformDate}
+                                required={platform === 'sermon_audio'}
+                                onChange={(event) => {
+                                  clearUploadFieldError(fieldKey);
+                                  clearUploadFieldError('recordedDate');
+                                  updateDateOverridePlatformFields(platform, {
+                                    dateOverride: event.target.value,
+                                  });
+                                }}
+                                aria-invalid={
+                                  uploadFieldErrors.has(fieldKey) ||
+                                  uploadFieldErrors.has('recordedDate')
+                                }
+                                className={cn(fieldBorderClass(fieldKey), 'flex-1')}
+                              />
+                              {platformDate !== '' && platform !== 'sermon_audio' ? (
+                                <button
+                                  type="button"
+                                  className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
+                                  onClick={() =>
+                                    updateDateOverridePlatformFields(platform, {
+                                      dateOverride: '',
+                                    })
+                                  }
+                                >
+                                  Clear
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        id="edit-recorded-date"
+                        type="date"
+                        value={value.recordedDate ?? ''}
+                        required={dateFieldRequired}
+                        onChange={(event) => {
+                          clearUploadFieldError('recordedDate');
+                          const next = event.target.value;
+                          onChange({
+                            ...value,
+                            recordedDate: next === '' ? undefined : next,
+                          });
+                        }}
+                        aria-invalid={uploadFieldErrors.has('recordedDate')}
+                        className={cn(fieldBorderClass('recordedDate'), 'flex-1')}
+                      />
+                      {(value.recordedDate ?? '') !== '' && !dateFieldRequired ? (
+                        <button
+                          type="button"
+                          className="rounded-md border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
+                          onClick={() =>
+                            onChange({
+                              ...value,
+                              recordedDate: undefined,
+                            })
+                          }
+                        >
+                          Clear
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <label htmlFor="edit-title" className="text-sm font-medium text-foreground">
                   Title
@@ -5362,7 +6188,9 @@ export function DraftMetadataModal({
                           <SermonAudioShortTitleField
                             className="mt-3"
                             value={sermonAudioFields?.displayTitle ?? ''}
-                            onChange={(next) => updateSermonAudioFields({ displayTitle: next })}
+                            onChange={(next) =>
+                              updateSermonAudioFields({ displayTitle: next })
+                            }
                             fieldBorderClassName={fieldBorderClass('sermon_audio.displayTitle')}
                           />
                         ) : null}
@@ -5771,6 +6599,359 @@ export function DraftMetadataModal({
                               : '. Each tag must be at least 2 characters for YouTube'
                           }.`}
                   </p>
+                </div>
+              ) : null}
+              {showSeriesField ? (
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label htmlFor="edit-series" className="text-sm font-medium text-foreground">
+                      {seriesFieldLabel}
+                    </label>
+                    {showSeriesSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedSeriesGlobally}
+                        onChange={setUseSharedSeries}
+                        hint="When checked, YouTube, SermonAudio, and Let's Church share one series/playlist name (YouTube drives when selected, otherwise SermonAudio). Uncheck to pick each platform separately."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformSeries ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedSeriesPlatforms.includes('youtube') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-youtube"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="youtube" />
+                          </label>
+                          <YouTubePlaylistCombobox
+                            id="edit-series-youtube"
+                            playlistId={youtubePlaylistId}
+                            playlistTitle={
+                              youtubePlaylistTitle || value.seriesName || undefined
+                            }
+                            hint=""
+                            onPlaylistChange={(next) => {
+                              updateYouTubeFields({
+                                playlistIds: next.playlistId ? [next.playlistId] : [],
+                                playlistTitles: next.playlistTitle ? [next.playlistTitle] : [],
+                              });
+                            }}
+                            className={fieldBorderClass('youtube.playlistIds')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSeriesPlatforms.includes('sermon_audio') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-sermon_audio"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="sermon_audio" />
+                          </label>
+                          <SermonAudioSeriesCombobox
+                            id="edit-series-sermon_audio"
+                            seriesTitle={
+                              sermonAudioFields?.subtitle ?? value.seriesName ?? ''
+                            }
+                            seriesID={sermonAudioFields?.seriesID ?? undefined}
+                            hint=""
+                            onSeriesChange={(next) => {
+                              updateSermonAudioFields({
+                                subtitle: next.subtitle,
+                                seriesID: next.seriesID ?? null,
+                              });
+                            }}
+                            className={fieldBorderClass('sermon_audio.subtitle')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSeriesPlatforms.includes('lets_church') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-series-lets_church"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Series — </span>
+                            <PlatformOverrideLabel platform="lets_church" />
+                          </label>
+                          <LetsChurchSeriesCombobox
+                            id="edit-series-lets_church"
+                            seriesTitle={
+                              letsChurchFields?.seriesTitle ?? value.seriesName ?? ''
+                            }
+                            seriesId={letsChurchFields?.seriesId ?? undefined}
+                            hint=""
+                            onSeriesChange={(next) =>
+                              updateLetsChurchFields({
+                                seriesId: next?.seriesId,
+                                seriesTitle: next?.seriesTitle ?? '',
+                              })
+                            }
+                            className={fieldBorderClass('lets_church.seriesId')}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : sharedSeriesDriver === 'lets_church' ? (
+                    <div className="mt-1">
+                      <LetsChurchSeriesCombobox
+                        id="edit-series"
+                        seriesTitle={letsChurchFields?.seriesTitle ?? value.seriesName ?? ''}
+                        seriesId={letsChurchFields?.seriesId ?? undefined}
+                        hint=""
+                        onSeriesChange={(next) => {
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next?.seriesTitle?.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              lets_church: {
+                                ...value.platforms.lets_church,
+                                seriesId: next?.seriesId,
+                                seriesTitle: null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('lets_church.seriesId')}
+                      />
+                    </div>
+                  ) : sharedSeriesDriver === 'sermon_audio' ? (
+                    <div className="mt-1">
+                      <SermonAudioSeriesCombobox
+                        id="edit-series"
+                        seriesTitle={value.seriesName ?? ''}
+                        seriesID={sermonAudioFields?.seriesID ?? undefined}
+                        hint=""
+                        onSeriesChange={(next) => {
+                          if (showSeriesSharedCheckbox) {
+                            void applySharedSeriesFromSermonAudio(next);
+                            return;
+                          }
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next.subtitle.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              sermon_audio: {
+                                ...value.platforms.sermon_audio,
+                                subtitle: null,
+                                seriesID: next.seriesID ?? null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('sermon_audio.subtitle')}
+                      />
+                      {sharedLetsChurchSeriesError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSeriesError}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="mt-1">
+                      <YouTubePlaylistCombobox
+                        id="edit-series"
+                        playlistId={youtubePlaylistId}
+                        playlistTitle={value.seriesName || youtubePlaylistTitle || undefined}
+                        hint=""
+                        onPlaylistChange={(next) => {
+                          if (showSeriesSharedCheckbox) {
+                            void applySharedSeriesFromYouTube(next);
+                            return;
+                          }
+                          setSharedLetsChurchSeriesError(null);
+                          onChange({
+                            ...value,
+                            seriesName: next.playlistTitle?.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              youtube: {
+                                ...value.platforms.youtube,
+                                playlistTitles: null,
+                                playlistIds: next.playlistId ? [next.playlistId] : null,
+                              },
+                            },
+                          });
+                        }}
+                        className={fieldBorderClass('youtube.playlistIds')}
+                      />
+                      {sharedLetsChurchSeriesError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSeriesError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
+                  {seriesFieldHelperText ? (
+                    <p className="mt-1 text-xs text-muted-foreground">{seriesFieldHelperText}</p>
+                  ) : null}
+                </div>
+              ) : null}
+              {showSpeakerField ? (
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <label htmlFor="edit-speaker" className="text-sm font-medium text-foreground">
+                      Speaker
+                      <RequiredFieldMarker />
+                    </label>
+                    {showSpeakerSharedCheckbox ? (
+                      <SharedMetadataCheckbox
+                        checked={usesSharedSpeakerGlobally}
+                        onChange={setUseSharedSpeaker}
+                        hint="When checked, SermonAudio and Let's Church share one speaker (searched in SermonAudio; created on both when needed). Uncheck to pick each platform's speaker separately."
+                      />
+                    ) : null}
+                  </div>
+                  {showPerPlatformSpeaker ? (
+                    <div className="mt-2 space-y-3">
+                      {selectedSpeakerPlatforms.includes('sermon_audio') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-speaker-sermon_audio"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Speaker — </span>
+                            <PlatformOverrideLabel platform="sermon_audio" />
+                          </label>
+                          <SermonAudioSpeakerCombobox
+                            id="edit-speaker-sermon_audio"
+                            speakerName={sermonAudioFields?.speakerName ?? value.speakerName ?? ''}
+                            speakerID={sermonAudioFields?.speakerID}
+                            required
+                            onSpeakerChange={(next) => {
+                              clearUploadFieldError('sermon_audio.speakerName');
+                              clearUploadFieldError('speakerName');
+                              updateSermonAudioFields({
+                                speakerName: next.speakerName,
+                                // `null` clears a prior catalog id on save (JSON omits `undefined`).
+                                speakerID: next.speakerID ?? null,
+                              });
+                            }}
+                            invalid={uploadFieldErrors.has('sermon_audio.speakerName')}
+                            className={fieldBorderClass('sermon_audio.speakerName')}
+                          />
+                        </div>
+                      ) : null}
+                      {selectedSpeakerPlatforms.includes('lets_church') ? (
+                        <div>
+                          <label
+                            htmlFor="edit-speaker-lets_church"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+                          >
+                            <span className="sr-only">Speaker — </span>
+                            <PlatformOverrideLabel platform="lets_church" />
+                          </label>
+                          <LetsChurchSpeakerCombobox
+                            id="edit-speaker-lets_church"
+                            speakerName={letsChurchFields?.speakerName ?? value.speakerName ?? ''}
+                            speakerId={letsChurchFields?.speakerId}
+                            required
+                            onSpeakerChange={(next) => {
+                              clearUploadFieldError('lets_church.speakerId');
+                              clearUploadFieldError('speakerName');
+                              updateLetsChurchFields({
+                                speakerId: next.speakerId,
+                                speakerName: next.speakerName,
+                              });
+                            }}
+                            invalid={uploadFieldErrors.has('lets_church.speakerId')}
+                            className={fieldBorderClass('lets_church.speakerId')}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : selectedSpeakerPlatforms.length === 1 &&
+                    selectedSpeakerPlatforms[0] === 'lets_church' ? (
+                    <div className="mt-1">
+                      <LetsChurchSpeakerCombobox
+                        id="edit-speaker"
+                        speakerName={letsChurchFields?.speakerName ?? value.speakerName ?? ''}
+                        speakerId={letsChurchFields?.speakerId}
+                        required
+                        onSpeakerChange={(next) => {
+                          clearUploadFieldError('speakerName');
+                          clearUploadFieldError('lets_church.speakerId');
+                          onChange({
+                            ...value,
+                            speakerName: next.speakerName.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              lets_church: {
+                                ...value.platforms.lets_church,
+                                speakerId: next.speakerId,
+                                speakerName: null,
+                              },
+                            },
+                          });
+                        }}
+                        invalid={
+                          uploadFieldErrors.has('speakerName') ||
+                          uploadFieldErrors.has('lets_church.speakerId')
+                        }
+                        className={fieldBorderClass(
+                          uploadFieldErrors.has('lets_church.speakerId')
+                            ? 'lets_church.speakerId'
+                            : 'speakerName'
+                        )}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-1">
+                      <SermonAudioSpeakerCombobox
+                        id="edit-speaker"
+                        speakerName={value.speakerName ?? ''}
+                        speakerID={sermonAudioFields?.speakerID}
+                        required
+                        hint={
+                          showSpeakerSharedCheckbox
+                            ? "Search or create a speaker. New names are created on SermonAudio when the sermon uploads, and on Let's Church right away."
+                            : undefined
+                        }
+                        onSpeakerChange={(next) => {
+                          if (showSpeakerSharedCheckbox) {
+                            void applySharedSpeakerFromSermonAudio(next);
+                            return;
+                          }
+                          clearUploadFieldError('speakerName');
+                          clearUploadFieldError('sermon_audio.speakerName');
+                          setSharedLetsChurchSpeakerError(null);
+                          onChange({
+                            ...value,
+                            speakerName: next.speakerName.trim() || undefined,
+                            platforms: {
+                              ...value.platforms,
+                              sermon_audio: {
+                                ...value.platforms.sermon_audio,
+                                speakerName: null,
+                                // `null` clears a prior catalog id on save (JSON omits `undefined`).
+                                speakerID: next.speakerID ?? null,
+                              },
+                            },
+                          });
+                        }}
+                        invalid={
+                          uploadFieldErrors.has('speakerName') ||
+                          uploadFieldErrors.has('sermon_audio.speakerName') ||
+                          uploadFieldErrors.has('lets_church.speakerId') ||
+                          Boolean(sharedLetsChurchSpeakerError)
+                        }
+                        className={fieldBorderClass('speakerName')}
+                      />
+                      {sharedLetsChurchSpeakerError ? (
+                        <p className="mt-1 text-xs text-destructive" role="alert">
+                          {sharedLetsChurchSpeakerError}
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
               {mergePlatformFieldsIntoMetadataCard && showYouTubeFields

@@ -1,4 +1,10 @@
 import type { ConnectedAccountPlatform, DraftPlatforms, PlatformUploadVisibility } from '@/types';
+import { resolveDraftDateForPlatform } from '@/lib/draft-date';
+import {
+  DRAFT_SPEAKER_PLATFORM_ORDER,
+  platformUsesSharedSpeaker,
+  resolveDraftSpeakerNameForPlatform,
+} from '@/lib/draft-speaker';
 import { DRAFT_TITLE_OVERRIDE_PLATFORM_ORDER } from '@/lib/draft-title';
 import { platformLabel } from '@/lib/ui/platform-label';
 
@@ -27,6 +33,10 @@ export interface DraftUploadValidationInput {
   title: string;
   description: string;
   tags: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`). */
+  recordedDate?: string;
+  /** Shared speaker display name for SermonAudio / Let's Church. */
+  speakerName?: string;
   visibility: PlatformUploadVisibility;
   targets: ConnectedAccountPlatform[];
   platforms: DraftPlatforms;
@@ -42,14 +52,18 @@ function usesSharedVisibilityGlobally(
   draft: DraftUploadValidationInput,
   platforms: readonly PrivacyPlatform[]
 ): boolean {
-  return platforms.every((platform) => draft.platforms[platform]?.visibilityOverride === undefined);
+  return platforms.every((platform) => {
+    const override = draft.platforms[platform]?.visibilityOverride;
+    return override === undefined || override === null;
+  });
 }
 
 function effectiveVisibilityForPlatform(
   draft: DraftUploadValidationInput,
   platform: PrivacyPlatform
 ): PlatformUploadVisibility {
-  return draft.platforms[platform]?.visibilityOverride ?? draft.visibility;
+  const override = draft.platforms[platform]?.visibilityOverride;
+  return override !== undefined && override !== null ? override : draft.visibility;
 }
 
 function selectedTitlePlatforms(targets: ConnectedAccountPlatform[]): TitlePlatform[] {
@@ -60,7 +74,10 @@ function usesSharedTitleGlobally(
   draft: DraftUploadValidationInput,
   platforms: readonly TitlePlatform[]
 ): boolean {
-  return platforms.every((platform) => draft.platforms[platform]?.titleOverride === undefined);
+  return platforms.every((platform) => {
+    const override = draft.platforms[platform]?.titleOverride;
+    return override === undefined || override === null;
+  });
 }
 
 function effectiveTitleForPlatform(
@@ -68,7 +85,8 @@ function effectiveTitleForPlatform(
   platform: TitlePlatform
 ): string {
   const fields = draft.platforms[platform];
-  return fields?.titleOverride !== undefined ? fields.titleOverride : draft.title;
+  const override = fields?.titleOverride;
+  return override !== undefined && override !== null ? override : draft.title;
 }
 
 function pushIfEmpty(
@@ -82,14 +100,35 @@ function pushIfEmpty(
   }
 }
 
-function hasValidSermonAudioSpeaker(
-  sa: DraftUploadValidationInput['platforms']['sermon_audio'] | undefined
+function selectedSpeakerPlatforms(
+  targets: ConnectedAccountPlatform[]
+): Array<(typeof DRAFT_SPEAKER_PLATFORM_ORDER)[number]> {
+  return DRAFT_SPEAKER_PLATFORM_ORDER.filter((platform) => targets.includes(platform));
+}
+
+function usesSharedSpeakerGlobally(
+  draft: DraftUploadValidationInput,
+  platforms: readonly (typeof DRAFT_SPEAKER_PLATFORM_ORDER)[number][]
 ): boolean {
+  if (platforms.length < 2) return true;
+  return platforms.every((platform) => platformUsesSharedSpeaker(draft.platforms[platform]));
+}
+
+function hasValidSermonAudioSpeaker(draft: DraftUploadValidationInput): boolean {
+  const sa = draft.platforms.sermon_audio;
   const speakerID = sa?.speakerID;
   if (typeof speakerID === 'number' && Number.isInteger(speakerID) && speakerID > 0) {
     return true;
   }
-  return (sa?.speakerName ?? '').trim() !== '';
+  const name = resolveDraftSpeakerNameForPlatform(
+    {
+      speakerName: draft.speakerName,
+      targets: draft.targets,
+      platforms: draft.platforms,
+    },
+    'sermon_audio'
+  );
+  return (name ?? '').trim() !== '';
 }
 
 /**
@@ -119,18 +158,29 @@ export function validateDraftForUpload(
     }
   }
 
+  const speakerPlatforms = selectedSpeakerPlatforms(draft.targets);
+  const speakerShared = usesSharedSpeakerGlobally(draft, speakerPlatforms);
+
   if (draft.targets.includes('sermon_audio')) {
     const sa = draft.platforms.sermon_audio;
-    if (!hasValidSermonAudioSpeaker(sa)) {
+    if (!hasValidSermonAudioSpeaker(draft)) {
       issues.push({
-        field: 'sermon_audio.speakerName',
+        field: speakerShared ? 'speakerName' : 'sermon_audio.speakerName',
         message: 'Speaker is required for SermonAudio before upload.',
       });
     }
+    const resolvedPreachDate = resolveDraftDateForPlatform(
+      {
+        recordedDate: draft.recordedDate,
+        targets: draft.targets,
+        platforms: draft.platforms,
+      },
+      'sermon_audio'
+    );
     pushIfEmpty(
       issues,
-      'sermon_audio.preachDate',
-      sa?.preachDate,
+      'recordedDate',
+      resolvedPreachDate,
       'Date recorded is required for SermonAudio before upload.'
     );
     pushIfEmpty(
@@ -151,8 +201,10 @@ export function validateDraftForUpload(
     const lc = draft.platforms.lets_church;
     if (!(lc?.speakerId ?? '').trim()) {
       issues.push({
-        field: 'lets_church.speakerId',
-        message: "Speaker is required for Let's Church before upload.",
+        field: speakerShared ? 'speakerName' : 'lets_church.speakerId',
+        message: speakerShared
+          ? "Speaker was not found on Let's Church. Select or create the speaker, or uncheck shared metadata."
+          : "Speaker is required for Let's Church before upload.",
       });
     }
   }

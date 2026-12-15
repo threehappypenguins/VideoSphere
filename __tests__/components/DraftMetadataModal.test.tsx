@@ -219,6 +219,58 @@ describe('DraftMetadataModal shared metadata overrides', () => {
     expect(document.querySelector('#edit-tags-facebook')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Tags — Facebook/i)).not.toBeInTheDocument();
   });
+
+  it('promotes first platform title and clears overrides with null when re-checking use shared', async () => {
+    const user = userEvent.setup();
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: 'Stale shared',
+        targets: ['youtube', 'vimeo'],
+        platforms: {
+          youtube: { titleOverride: 'YouTube Title' },
+          vimeo: { titleOverride: 'Vimeo Title' },
+        },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+
+    expect(document.getElementById('edit-title-youtube')).toBeInTheDocument();
+
+    const titleSharedLabel = screen.getByTitle(/all selected targets share one title/i);
+    const titleSharedCheckbox = titleSharedLabel.querySelector(
+      'input[type="checkbox"]'
+    ) as HTMLInputElement;
+    expect(titleSharedCheckbox).not.toBeChecked();
+    await user.click(titleSharedCheckbox);
+
+    await waitFor(() => {
+      expect(latestRef.current?.title).toBe('YouTube Title');
+      expect(latestRef.current?.platforms.youtube?.titleOverride).toBeNull();
+      expect(latestRef.current?.platforms.vimeo?.titleOverride).toBeNull();
+    });
+    expect(titleSharedCheckbox).toBeChecked();
+    expect(screen.getByLabelText(/^Title(\s*\*)?$/i)).toHaveValue('YouTube Title');
+  });
 });
 
 describe('DraftMetadataModal SermonAudio short title', () => {
@@ -290,6 +342,91 @@ describe('DraftMetadataModal SermonAudio short title', () => {
     await user.clear(shortTitleInput);
     await user.type(shortTitleInput, 'C'.repeat(35));
     expect(shortTitleInput).toHaveValue('C'.repeat(30));
+  }, 10000);
+
+  it('clears short title when the main title is shortened to 30 characters or fewer', async () => {
+    const user = userEvent.setup({ delay: null });
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: longSharedTitle,
+        targets: ['sermon_audio'],
+        platforms: { sermon_audio: { displayTitle: 'Short kept' } },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+    expect(screen.getByLabelText(/Short Title/i)).toHaveValue('Short kept');
+
+    const titleInput = screen.getByLabelText(/^Title(\s*\*)?$/i);
+    await user.clear(titleInput);
+    await user.type(titleInput, 'A'.repeat(30));
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/Short Title/i)).not.toBeInTheDocument();
+      // null clear sentinel so a later save does not omit the key and revive the old value
+      expect(latestRef.current?.platforms.sermon_audio?.displayTitle).toBeNull();
+    });
+  }, 10000);
+
+  it('keeps an empty string when the short title field is cleared so save can remove the stored value', async () => {
+    const user = userEvent.setup({ delay: null });
+    const latestRef: { current: DraftEditorValues | null } = { current: null };
+
+    function CaptureModal() {
+      const [value, setValue] = useState<DraftEditorValues>({
+        ...draftValue,
+        title: longSharedTitle,
+        targets: ['sermon_audio'],
+        platforms: { sermon_audio: { displayTitle: 'Old short' } },
+      });
+      return (
+        <DraftMetadataModal
+          mode="edit"
+          value={value}
+          initialConnectedPlatforms={value.targets}
+          initialConnectionsResolved
+          isSaving={false}
+          onClose={vi.fn()}
+          onSave={vi.fn().mockResolvedValue({ saved: true, draftId: value.id })}
+          onChange={(next) => {
+            latestRef.current = next;
+            setValue(next);
+          }}
+        />
+      );
+    }
+
+    render(<CaptureModal />);
+    await screen.findByRole('dialog');
+    const shortTitleInput = screen.getByLabelText(/Short Title/i);
+    expect(shortTitleInput).toHaveValue('Old short');
+
+    await user.clear(shortTitleInput);
+
+    await waitFor(() => {
+      // Empty string is JSON-serialized and cleared by merge; do not convert to null here
+      // (null is reserved for the auto-clear effect when the short-title field is hidden).
+      expect(latestRef.current?.platforms.sermon_audio?.displayTitle).toBe('');
+    });
   }, 10000);
 
   it('shows the SermonAudio language field with help text and defaults to English', async () => {
@@ -382,7 +519,7 @@ describe('DraftMetadataModal privacy field', () => {
     expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
   });
 
-  it('toggles Let\'s Church publish between Now (date) and Schedule (datetime)', async () => {
+  it('toggles Let\'s Church publish between Now (shared date) and Schedule (datetime)', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -390,12 +527,12 @@ describe('DraftMetadataModal privacy field', () => {
         mode="edit"
         value={{
           ...draftValue,
+          recordedDate: '2026-12-06',
           targets: ['lets_church'],
           platforms: {
             lets_church: {
               speakerId: 'spk_1',
               speakerName: 'Speaker',
-              publishedAt: '2026-12-06',
             },
           },
         }}
@@ -409,22 +546,23 @@ describe('DraftMetadataModal privacy field', () => {
     );
 
     await screen.findByRole('dialog');
-    expect(screen.getByLabelText(/^Published Date$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Date(\s*\*)?$/i)).toHaveValue('2026-12-06');
     expect(screen.queryByLabelText(/^Goes live at/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Schedule$/i }));
     expect(onChange).toHaveBeenCalled();
     const scheduledPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
-    expect(scheduledPatch.platforms.lets_church?.publishedAt).toBeUndefined();
+    expect(scheduledPatch.platforms.lets_church?.dateOverride).toBeNull();
     expect(scheduledPatch.platforms.lets_church?.scheduledPublishAt).toBeTruthy();
 
     expect(await screen.findByLabelText(/^Goes live at/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Published Date$/i)).not.toBeInTheDocument();
+    // Schedule mode drops Let's Church from the shared date targets.
+    expect(screen.queryByLabelText(/^Date(\s*\*)?$/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Now$/i }));
     const nowPatch = onChange.mock.calls.at(-1)?.[0] as DraftEditorValues;
     expect(nowPatch.platforms.lets_church?.scheduledPublishAt).toBeUndefined();
-    expect(await screen.findByLabelText(/^Published Date$/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/^Date(\s*\*)?$/i)).toBeInTheDocument();
   });
 
   it('shows privacy for YouTube and shared metadata checkbox when YouTube and Vimeo are selected', async () => {
@@ -640,8 +778,8 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    expect(screen.getByLabelText(/^Playlist$/i)).toBeInTheDocument();
-    expect(document.getElementById('draft-youtube-playlist')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Playlist \/ Series$/i)).toBeInTheDocument();
+    expect(document.getElementById('edit-series')).toBeInTheDocument();
   });
 
   it('seeds unset YouTube fields from account defaults when the modal loads', async () => {
@@ -699,7 +837,7 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await userEvent.click(screen.getByLabelText(/^Playlist$/i));
+    await userEvent.click(screen.getByLabelText(/^Playlist \/ Series$/i));
     await waitFor(() => {
       expect(screen.getByRole('option', { name: 'Sunday Sermons' })).toBeInTheDocument();
     });
@@ -707,17 +845,18 @@ describe('DraftMetadataModal YouTube fields', () => {
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
+        seriesName: 'Sunday Sermons',
         platforms: expect.objectContaining({
           youtube: expect.objectContaining({
             playlistIds: ['PL1'],
-            playlistTitles: ['Sunday Sermons'],
+            playlistTitles: null,
           }),
         }),
       })
     );
   });
 
-  it('updates platforms.youtube.playlistTitles when creating a custom playlist name', async () => {
+  it('stores a custom playlist name on seriesName for create-on-upload', async () => {
     const onChange = vi.fn();
     render(
       <DraftMetadataModal
@@ -733,19 +872,20 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await userEvent.click(screen.getByLabelText(/^Playlist$/i));
+    await userEvent.click(screen.getByLabelText(/^Playlist \/ Series$/i));
     await waitFor(() => {
-      expect(screen.getByLabelText('Search playlists')).toBeInTheDocument();
+      expect(screen.getByLabelText('Search or create playlists')).toBeInTheDocument();
     });
-    await userEvent.type(screen.getByLabelText('Search playlists'), 'Youth Group');
-    await userEvent.click(screen.getByRole('option', { name: /Create .Youth Group./ }));
+    await userEvent.type(screen.getByLabelText('Search or create playlists'), 'Youth Group');
+    await userEvent.keyboard('{Enter}');
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
+        seriesName: 'Youth Group',
         platforms: expect.objectContaining({
           youtube: expect.objectContaining({
-            playlistIds: [],
-            playlistTitles: ['Youth Group'],
+            playlistIds: null,
+            playlistTitles: null,
           }),
         }),
       })
@@ -851,7 +991,10 @@ describe('DraftMetadataModal YouTube fields', () => {
 
       const tz = getLocalTimeZone();
       const defaultDate = getDefaultScheduleDate(tz, frozenNow);
-      expect(screen.getByLabelText('Date')).toHaveAttribute('data-date', defaultDate);
+      expect(document.getElementById('draft-youtube-schedule-date')).toHaveAttribute(
+        'data-date',
+        defaultDate
+      );
       expect(document.getElementById('draft-youtube-schedule-time')).toHaveAttribute(
         'data-time',
         getDefaultScheduleTime(tz, frozenNow)
@@ -928,7 +1071,7 @@ describe('DraftMetadataModal YouTube fields', () => {
       });
 
       onChange.mockClear();
-      await userEvent.click(screen.getByLabelText('Date'));
+      await userEvent.click(document.getElementById('draft-youtube-schedule-date')!);
       await userEvent.click(await screen.findByRole('button', { name: /June 15.*2025/i }));
 
       const nextIso = zonedDateTimeToUtcIso('2025-06-15', timeStr, tz);
@@ -1115,7 +1258,7 @@ describe('DraftMetadataModal YouTube fields', () => {
     expect(screen.getByLabelText(/Allow embedding/i)).not.toBeChecked();
   });
 
-  it('leaves recording date empty when recordingDate is unset', async () => {
+  it('leaves shared date empty when recordedDate is unset for YouTube-only drafts', async () => {
     render(
       <DraftMetadataModal
         mode="edit"
@@ -1130,9 +1273,9 @@ describe('DraftMetadataModal YouTube fields', () => {
     );
 
     await screen.findByRole('dialog');
-    await expandShowMore();
 
-    expect(screen.getByLabelText('Recording date')).toHaveValue('');
+    expect(screen.getByLabelText(/^Date(\s*\*)?$/i)).toHaveValue('');
+    expect(screen.queryByLabelText('Recording date')).not.toBeInTheDocument();
   });
 
   it('defaults the notify subscribers checkbox to checked', async () => {

@@ -18,6 +18,7 @@ import {
   parseDraftTargetsFromRequestBody,
   parseBackupNamingFromRequestBody,
   parsePlatformsFromRequestBody,
+  parseRecordedDateFromRequestBody,
   parseTagsFromRequestBody,
   resolveDraftTitleForStorage,
 } from '@/lib/draft-upload-metadata';
@@ -115,6 +116,9 @@ export async function POST(req: NextRequest) {
     platforms,
     tags,
     labels,
+    recordedDate,
+    speakerName,
+    seriesName,
     minimal,
     backupNaming,
   } = body as Record<string, unknown>;
@@ -193,6 +197,42 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(errRes, { status: 400 });
   }
 
+  const recordedDateParse = parseRecordedDateFromRequestBody(recordedDate);
+  if (recordedDateParse.ok === false) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: recordedDateParse.error,
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
+  if (
+    speakerName !== undefined &&
+    speakerName !== null &&
+    typeof speakerName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'speakerName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
+  if (
+    seriesName !== undefined &&
+    seriesName !== null &&
+    typeof seriesName !== 'string'
+  ) {
+    const errRes: ApiError = {
+      error: 'Bad Request',
+      message: 'seriesName must be a string, null, or omitted',
+      statusCode: 400,
+    };
+    return NextResponse.json(errRes, { status: 400 });
+  }
+
   const resolvedTitle = resolveDraftTitleForStorage({
     title: trimmedTitle,
     targets: targetsParse.value,
@@ -215,6 +255,22 @@ export async function POST(req: NextRequest) {
       title: trimmedTitle,
       description: (description as string | undefined) ?? '',
       tags: tagsParse.value,
+      // Match PATCH: `null` is an explicit clear; omit leaves createDraft default (unset).
+      ...(recordedDateParse.value === null
+        ? { recordedDate: null }
+        : typeof recordedDateParse.value === 'string'
+          ? { recordedDate: recordedDateParse.value }
+          : {}),
+      ...(speakerName === null
+        ? { speakerName: null }
+        : typeof speakerName === 'string'
+          ? { speakerName }
+          : {}),
+      ...(seriesName === null
+        ? { seriesName: null }
+        : typeof seriesName === 'string'
+          ? { seriesName }
+          : {}),
       labels: labelsParse.value,
       ...(isPlatformUploadVisibility(visibility) ? { visibility } : {}),
       platforms: platformsParse.value,

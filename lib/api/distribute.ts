@@ -64,6 +64,7 @@ import {
   attributeLetsChurchSpeakersAfterTranscript,
   uploadToLetsChurch,
 } from '@/lib/platforms/lets-church';
+import { LETS_CHURCH_SPEAKER_ATTRIBUTION_FAILURE_PREFIX } from '@/lib/platforms/lets-church-speaker-attribution';
 import { latestPlatformUploadsPerPlatform } from '@/lib/utils/platform-uploads';
 import {
   isPlatformUploadDistributionComplete,
@@ -306,7 +307,7 @@ function collectLetsChurchSpeakerAttributionTasks(
             err
           );
           try {
-            const note = `Speaker attribution failed: ${detail}`;
+            const note = `${LETS_CHURCH_SPEAKER_ATTRIBUTION_FAILURE_PREFIX} ${detail}`;
             await updatePlatformUploadStatus(
               platformUploadId,
               'completed',
@@ -366,13 +367,14 @@ async function startSermonAudioAutoPublishForSuccessfulUploads(
       continue;
     }
 
-    // Detached (not awaited): SermonAudio may need up to ~1 hour of processing polls before publish.
+    // Detached (not awaited): SermonAudio may need up to ~3 hours of processing polls before publish.
     // This is intentionally outside the awaited distribution chain so job completion and R2 cleanup
-    // are not blocked. Delivery is best-effort: if the Node process exits (deploy, crash, scale-in)
-    // before the detached task finishes, the row can remain `unpublished` until the user retries or
-    // publishes manually. Hosts that freeze the runtime when the request/`after()` callback ends
-    // (typical serverless) are especially affected; long-lived containers usually keep the event
-    // loop running, but still offer no durability guarantee without a queue/worker.
+    // are not blocked (upload already succeeded → `unpublished`). Delivery is best-effort: if the
+    // Node process exits (deploy, crash, scale-in) before the detached task finishes, the row can
+    // remain `unpublished` until the user retries publish or publishes manually. Hosts that freeze
+    // the runtime when the request/`after()` callback ends (typical serverless) are especially
+    // affected; long-lived containers usually keep the event loop running, but still offer no
+    // durability guarantee without a queue/worker.
     void (async () => {
       const platformUploadId = upload.id;
       const platformUrl = upload.platformUrl;

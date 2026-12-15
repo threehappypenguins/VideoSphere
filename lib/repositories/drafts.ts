@@ -17,12 +17,12 @@ import type {
 } from '@/types';
 import { connectToDatabase } from '@/lib/mongodb';
 import { DraftModel, type DraftDocument } from '@/lib/models/Draft';
-import { resolveDraftTitleForStorage } from '@/lib/draft-title';
 import {
   backupNamingForStorage,
   mergeBackupFileNameSettingsPatch,
   normalizeBackupFileNameSettings,
 } from '@/lib/backup-filename';
+import { resolveSharedRootsForStorage } from '@/lib/draft-shared-roots';
 import {
   assertDraftDocumentJsonWithinLimit,
   DEFAULT_DRAFT_VISIBILITY,
@@ -52,6 +52,9 @@ function mongoDocToDraft(doc: DraftDocument): Draft {
     title: parsed.title,
     description: parsed.description,
     tags: parsed.tags,
+    ...(parsed.recordedDate ? { recordedDate: parsed.recordedDate } : {}),
+    ...(parsed.speakerName ? { speakerName: parsed.speakerName } : {}),
+    ...(parsed.seriesName ? { seriesName: parsed.seriesName } : {}),
     labels: parsed.labels,
     visibility: parsed.visibility,
     platforms: parsed.platforms,
@@ -81,6 +84,9 @@ export async function markDraftUsedInUpload(
       description: draft.description,
       visibility: draft.visibility,
       tags: draft.tags,
+      ...(draft.recordedDate ? { recordedDate: draft.recordedDate } : {}),
+      ...(draft.speakerName ? { speakerName: draft.speakerName } : {}),
+      ...(draft.seriesName ? { seriesName: draft.seriesName } : {}),
       labels: draft.labels ?? [],
       platforms: draft.platforms,
       backupNaming: draft.backupNaming,
@@ -160,6 +166,21 @@ export interface CreateDraftInput {
   description: string;
   /** Shared tags for all targets; default []. */
   tags?: string[];
+  /**
+   * Shared calendar / recording date (`YYYY-MM-DD`).
+   * `null` is an explicit clear (same as PATCH); stored document omits the field.
+   */
+  recordedDate?: string | null;
+  /**
+   * Shared speaker display name for SermonAudio / Let's Church.
+   * `null` is an explicit clear (same as PATCH); stored document omits the field.
+   */
+  speakerName?: string | null;
+  /**
+   * Shared series / playlist display name for YouTube / SermonAudio / Let's Church.
+   * `null` is an explicit clear (same as PATCH); stored document omits the field.
+   */
+  seriesName?: string | null;
   /** Organizational draft labels; default []. */
   labels?: string[];
   visibility?: PlatformUploadVisibility;
@@ -177,22 +198,53 @@ export async function createDraft(input: CreateDraftInput): Promise<Draft> {
   const platforms = input.platforms ?? {};
   const tags = input.tags ?? [];
   const labels = input.labels ?? [];
-  const title = resolveDraftTitleForStorage({
+  const recordedDate =
+    input.recordedDate === null || input.recordedDate === undefined
+      ? undefined
+      : input.recordedDate.trim() === ''
+        ? undefined
+        : input.recordedDate.trim();
+  const speakerName =
+    input.speakerName === null || input.speakerName === undefined
+      ? undefined
+      : input.speakerName.trim() === ''
+        ? undefined
+        : input.speakerName.trim();
+  const seriesName =
+    input.seriesName === null || input.seriesName === undefined
+      ? undefined
+      : input.seriesName.trim() === ''
+        ? undefined
+        : input.seriesName.trim();
+  const resolved = resolveSharedRootsForStorage({
     title: input.title,
+    description: input.description,
+    tags,
+    recordedDate,
+    speakerName,
+    seriesName,
+    visibility,
     targets: input.targets,
     platforms,
+    thumbnailR2Key: input.thumbnailR2Key,
+    thumbnailContentType: input.thumbnailContentType,
   });
   const documentJson = stringifyDraftDocumentForStorage({
     targets: input.targets,
-    title,
-    description: input.description,
-    visibility,
-    tags,
+    title: resolved.title,
+    description: resolved.description,
+    visibility: resolved.visibility,
+    tags: resolved.tags,
+    ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
+    ...(resolved.speakerName !== undefined ? { speakerName: resolved.speakerName } : {}),
+    ...(resolved.seriesName !== undefined ? { seriesName: resolved.seriesName } : {}),
     labels,
-    platforms,
+    platforms: resolved.platforms,
     backupNaming: backupNamingForStorage(input.backupNaming),
-    ...(input.thumbnailR2Key ? { thumbnailR2Key: input.thumbnailR2Key } : {}),
-    ...(input.thumbnailContentType ? { thumbnailContentType: input.thumbnailContentType } : {}),
+    ...(resolved.thumbnailR2Key ? { thumbnailR2Key: resolved.thumbnailR2Key } : {}),
+    ...(resolved.thumbnailContentType
+      ? { thumbnailContentType: resolved.thumbnailContentType }
+      : {}),
   });
   assertDraftDocumentJsonWithinLimit(documentJson);
 
@@ -351,6 +403,12 @@ export interface UpdateDraftInput {
   title?: string;
   description?: string;
   tags?: string[];
+  /** Shared calendar / recording date (`YYYY-MM-DD`); pass `null` or `''` to clear. */
+  recordedDate?: string | null;
+  /** Shared speaker display name; pass `null` or `''` to clear. */
+  speakerName?: string | null;
+  /** Shared series / playlist display name; pass `null` or `''` to clear. */
+  seriesName?: string | null;
   labels?: string[];
   visibility?: PlatformUploadVisibility;
   /** Partial platforms object from PATCH; merged without wiping omitted fields. */
@@ -377,6 +435,9 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     input.title !== undefined ||
     input.description !== undefined ||
     input.tags !== undefined ||
+    input.recordedDate !== undefined ||
+    input.speakerName !== undefined ||
+    input.seriesName !== undefined ||
     input.labels !== undefined ||
     input.visibility !== undefined ||
     input.platformsPatch !== undefined ||
@@ -420,10 +481,43 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
           : input.thumbnailContentType;
   }
 
-  const title = resolveDraftTitleForStorage({
+  const targets = input.targets ?? current.targets;
+  const nextRecordedDate =
+    input.recordedDate === null
+      ? undefined
+      : input.recordedDate !== undefined
+        ? input.recordedDate.trim() === ''
+          ? undefined
+          : input.recordedDate.trim()
+        : current.recordedDate;
+  const nextSpeakerName =
+    input.speakerName === null
+      ? undefined
+      : input.speakerName !== undefined
+        ? input.speakerName.trim() === ''
+          ? undefined
+          : input.speakerName.trim()
+        : current.speakerName;
+  const nextSeriesName =
+    input.seriesName === null
+      ? undefined
+      : input.seriesName !== undefined
+        ? input.seriesName.trim() === ''
+          ? undefined
+          : input.seriesName.trim()
+        : current.seriesName;
+  const resolved = resolveSharedRootsForStorage({
     title: input.title !== undefined ? input.title : current.title,
-    targets: input.targets ?? current.targets,
+    description: input.description ?? current.description,
+    tags: input.tags ?? current.tags,
+    recordedDate: nextRecordedDate,
+    speakerName: nextSpeakerName,
+    seriesName: nextSeriesName,
+    visibility: input.visibility ?? current.visibility,
+    targets,
     platforms: mergedPlatforms,
+    thumbnailR2Key: nextThumbKey,
+    thumbnailContentType: nextThumbType,
   });
 
   const mergedBackupNaming =
@@ -438,16 +532,23 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
       : mergedBackupNaming;
 
   const documentJson = stringifyDraftDocumentForStorage({
-    targets: input.targets ?? current.targets,
-    title,
-    description: input.description ?? current.description,
-    tags: input.tags ?? current.tags,
+    targets,
+    title: resolved.title,
+    description: resolved.description,
+    tags: resolved.tags,
+    ...(resolved.recordedDate !== undefined ? { recordedDate: resolved.recordedDate } : {}),
+    ...(resolved.speakerName !== undefined ? { speakerName: resolved.speakerName } : {}),
+    ...(resolved.seriesName !== undefined ? { seriesName: resolved.seriesName } : {}),
     labels: input.labels ?? current.labels,
-    visibility: input.visibility ?? current.visibility,
-    platforms: mergedPlatforms,
+    visibility: resolved.visibility,
+    platforms: resolved.platforms,
     backupNaming,
-    ...(nextThumbKey !== undefined ? { thumbnailR2Key: nextThumbKey } : {}),
-    ...(nextThumbType !== undefined ? { thumbnailContentType: nextThumbType } : {}),
+    ...(resolved.thumbnailR2Key !== undefined
+      ? { thumbnailR2Key: resolved.thumbnailR2Key }
+      : {}),
+    ...(resolved.thumbnailContentType !== undefined
+      ? { thumbnailContentType: resolved.thumbnailContentType }
+      : {}),
     usedInUploadAt: current.usedInUploadAt,
   });
   assertDraftDocumentJsonWithinLimit(documentJson);

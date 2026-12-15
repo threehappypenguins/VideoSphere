@@ -133,11 +133,11 @@ describe('YouTubePlaylistCombobox', () => {
 
     await userEvent.click(screen.getByRole('combobox'));
     await waitFor(() => {
-      expect(screen.getByLabelText('Search playlists')).toBeInTheDocument();
+      expect(screen.getByLabelText('Search or create playlists')).toBeInTheDocument();
     });
 
-    await userEvent.type(screen.getByLabelText('Search playlists'), 'New Series');
-    await userEvent.click(screen.getByRole('option', { name: /Create .New Series./ }));
+    await userEvent.type(screen.getByLabelText('Search or create playlists'), 'New Series');
+    await userEvent.keyboard('{Enter}');
 
     expect(onPlaylistChange).toHaveBeenCalledWith({ playlistTitle: 'New Series' });
   });
