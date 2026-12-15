@@ -19,7 +19,8 @@ export function localStatusForYouTubeLifecycle(
 }
 
 /**
- * Returns whether a livestream row should be pulled from YouTube on list load or detail fetch.
+ * Returns whether a livestream row should receive a full YouTube metadata pull (e.g. detail fetch).
+ * Ended linked rows are included so opening a single livestream can still refresh Studio edits.
  * @param livestream - Livestream row with status and optional broadcast id.
  * @returns True when a YouTube metadata pull may update the local row.
  */
@@ -34,7 +35,8 @@ export function livestreamNeedsYouTubePull(livestream: {
 }
 
 /**
- * Returns whether a livestream row should be checked against YouTube lifecycle on list load.
+ * Returns whether a livestream row should be checked against YouTube on list-page refresh.
+ * Only scheduled/live rows are included so list latency does not grow with ended history.
  * @param livestream - Livestream row with status and optional broadcast id.
  * @returns True when a lifecycle poll may change local status.
  */

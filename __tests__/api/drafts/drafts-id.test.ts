@@ -296,6 +296,23 @@ describe('PATCH /api/drafts/[id]', () => {
       expect(updateDraft).toHaveBeenCalledWith(DRAFT_ID, { seriesName: null });
     });
 
+    it('omits recordedDate, speakerName, and seriesName when not present in the PATCH body', async () => {
+      vi.mocked(updateDraft).mockResolvedValueOnce({ ...baseDraft, title: 'Only title' });
+
+      const res = await PATCH(
+        makeRequest('PATCH', { title: 'Only title' }, { [SESSION_COOKIE]: 'tok' }),
+        makeParams()
+      );
+
+      expect(res.status).toBe(200);
+      expect(updateDraft).toHaveBeenCalledTimes(1);
+      const patchArg = vi.mocked(updateDraft).mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(patchArg).toEqual({ title: 'Only title' });
+      expect(Object.prototype.hasOwnProperty.call(patchArg, 'recordedDate')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(patchArg, 'speakerName')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(patchArg, 'seriesName')).toBe(false);
+    });
+
     it('accepts an empty shared title and delegates resolution to updateDraft', async () => {
       vi.mocked(getAuthenticatedUserId).mockResolvedValueOnce('user-123');
       vi.mocked(getDraftById).mockResolvedValueOnce(baseDraft);

@@ -183,6 +183,26 @@ describe('POST /api/drafts', () => {
       );
     });
 
+    it('omits recordedDate, speakerName, and seriesName when not present in the POST body', async () => {
+      vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
+
+      const req = makeRequest(
+        'POST',
+        { title: 'T', targets: ['youtube'] },
+        { [SESSION_COOKIE]: 'tok' }
+      );
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(createDraft).toHaveBeenCalledTimes(1);
+      const createArg = vi.mocked(createDraft).mock.calls[0]?.[0] as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'recordedDate')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'speakerName')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(createArg, 'seriesName')).toBe(false);
+    });
+
     it('forwards speakerName: null to createDraft as an explicit clear', async () => {
       vi.mocked(createDraft).mockResolvedValueOnce(baseDraft);
 
