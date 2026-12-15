@@ -2178,10 +2178,11 @@ export function DraftMetadataModal({
       for (const platform of DRAFT_DATE_OVERRIDE_PLATFORM_ORDER) {
         if (!selectedDateTargetPlatforms.includes(platform)) continue;
         const override = nextPlatforms[platform]?.dateOverride;
-        if (override !== undefined && override !== null) {
-          nextRecordedDate = override;
-          break;
-        }
+        if (override === undefined || override === null) continue;
+        const trimmedOverride = override.trim();
+        if (!trimmedOverride) continue;
+        nextRecordedDate = trimmedOverride;
+        break;
       }
     }
     for (const platform of selectedDateTargetPlatforms) {
@@ -2209,20 +2210,31 @@ export function DraftMetadataModal({
       for (const platform of DRAFT_SPEAKER_PLATFORM_ORDER) {
         if (!selectedSpeakerPlatforms.includes(platform)) continue;
         const override = nextPlatforms[platform]?.speakerName;
-        if (override !== undefined && override !== null) {
-          nextSpeakerName = override;
-          break;
-        }
+        if (override === undefined || override === null) continue;
+        const trimmedOverride = override.trim();
+        if (!trimmedOverride) continue;
+        nextSpeakerName = trimmedOverride;
+        break;
       }
     }
     for (const platform of selectedSpeakerPlatforms) {
       const current = nextPlatforms[platform] ?? {};
-      nextPlatforms = {
-        ...nextPlatforms,
-        [platform]: useShared
-          ? { ...current, speakerName: null }
-          : { ...current, speakerName: value.speakerName ?? '' },
-      };
+      if (useShared) {
+        // Clear override-era catalog ids so upload cannot prefer a stale platform
+        // speaker over the restored shared root name (SA prefers speakerID; LC uses speakerId).
+        nextPlatforms = {
+          ...nextPlatforms,
+          [platform]:
+            platform === 'sermon_audio'
+              ? { ...current, speakerName: null, speakerID: null }
+              : { ...current, speakerName: null, speakerId: null },
+        };
+      } else {
+        nextPlatforms = {
+          ...nextPlatforms,
+          [platform]: { ...current, speakerName: value.speakerName ?? '' },
+        };
+      }
     }
 
     const trimmed = nextSpeakerName.trim();
@@ -2256,7 +2268,8 @@ export function DraftMetadataModal({
           lets_church: {
             ...nextPlatforms.lets_church,
             speakerName: null,
-            speakerId: resolved?.id,
+            // Keep `null` when rematch fails so PATCH still clears a prior override id.
+            speakerId: resolved?.id ?? null,
           },
         },
       });
@@ -2506,16 +2519,18 @@ export function DraftMetadataModal({
           }
         } else if (platform === 'sermon_audio') {
           const override = nextPlatforms.sermon_audio?.subtitle;
-          if (override !== undefined && override !== null) {
-            nextSeriesName = override;
-            break;
-          }
+          if (override === undefined || override === null) continue;
+          const trimmedOverride = override.trim();
+          if (!trimmedOverride) continue;
+          nextSeriesName = trimmedOverride;
+          break;
         } else {
           const override = nextPlatforms.lets_church?.seriesTitle;
-          if (override !== undefined && override !== null) {
-            nextSeriesName = override;
-            break;
-          }
+          if (override === undefined || override === null) continue;
+          const trimmedOverride = override.trim();
+          if (!trimmedOverride) continue;
+          nextSeriesName = trimmedOverride;
+          break;
         }
       }
     }
@@ -2525,7 +2540,13 @@ export function DraftMetadataModal({
         nextPlatforms = {
           ...nextPlatforms,
           youtube: useShared
-            ? { ...nextPlatforms.youtube, playlistTitles: null }
+            ? {
+                ...nextPlatforms.youtube,
+                // Clear override-era playlist ids so upload creates from shared title
+                // instead of preferring a stale platform-specific playlist.
+                playlistTitles: null,
+                playlistIds: null,
+              }
             : {
                 ...nextPlatforms.youtube,
                 playlistTitles: value.seriesName?.trim() ? [value.seriesName.trim()] : [],
@@ -2535,14 +2556,14 @@ export function DraftMetadataModal({
         nextPlatforms = {
           ...nextPlatforms,
           sermon_audio: useShared
-            ? { ...nextPlatforms.sermon_audio, subtitle: null }
+            ? { ...nextPlatforms.sermon_audio, subtitle: null, seriesID: null }
             : { ...nextPlatforms.sermon_audio, subtitle: value.seriesName ?? '' },
         };
       } else {
         nextPlatforms = {
           ...nextPlatforms,
           lets_church: useShared
-            ? { ...nextPlatforms.lets_church, seriesTitle: null }
+            ? { ...nextPlatforms.lets_church, seriesTitle: null, seriesId: null }
             : { ...nextPlatforms.lets_church, seriesTitle: value.seriesName ?? '' },
         };
       }
@@ -2576,7 +2597,8 @@ export function DraftMetadataModal({
           lets_church: {
             ...nextPlatforms.lets_church,
             seriesTitle: null,
-            seriesId: resolved?.id,
+            // Keep `null` when rematch fails so PATCH still clears a prior override id.
+            seriesId: resolved?.id ?? null,
           },
         },
       });

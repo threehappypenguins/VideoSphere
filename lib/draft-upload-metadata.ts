@@ -259,6 +259,9 @@ function letsChurchPublishedAtFromCalendarDate(raw: string): string {
 
 /**
  * Builds backup naming for a destination, overlaying the resolved shared/per-platform date.
+ * An explicit blank `dateOverride` (`''`) is distinct from an unset date: it suppresses the
+ * date-derived filename prefix and year folder for that destination instead of falling back
+ * to shared/`backupNaming` defaults (often today).
  * @param draft - Draft with shared `backupNaming` and `recordedDate`.
  * @param platform - Backup destination platform.
  * @returns Backup naming with `datePrefixDate` from the resolved date when available.
@@ -268,6 +271,14 @@ function resolveBackupNamingForPlatform(
   platform: 'google_drive' | 'sftp' | 'smb'
 ): BackupFileNameSettings | undefined {
   const base = draft.backupNaming;
+  const override = draft.platforms[platform]?.dateOverride;
+  if (override !== undefined && override !== null && override.trim() === '') {
+    return normalizeBackupFileNameSettings({
+      ...base,
+      datePrefixEnabled: false,
+      yearFolderEnabled: false,
+    });
+  }
   const resolvedDate = resolveDraftDateForPlatform(
     { recordedDate: draft.recordedDate, targets: draft.targets, platforms: draft.platforms },
     platform

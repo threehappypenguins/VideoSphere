@@ -927,6 +927,36 @@ describe('draft-upload-metadata', () => {
     expect(buildMetadataForPlatform(draft, 'youtube').recordingDate).toBe('2025-06-08');
   });
 
+  it('buildMetadataForPlatform suppresses backup date prefix/year folder for blank dateOverride', () => {
+    const draft: Draft = {
+      id: 'd1',
+      userId: 'u1',
+      targets: ['sftp'],
+      title: 'T',
+      description: 'D',
+      tags: [],
+      recordedDate: '2025-01-01',
+      visibility: 'public',
+      backupNaming: {
+        ...defaultBackupNaming,
+        datePrefixEnabled: true,
+        yearFolderEnabled: true,
+        datePrefixDate: '2025-01-01',
+      },
+      platforms: {
+        sftp: {
+          dateOverride: '',
+        },
+      },
+      $createdAt: '2000-01-01T00:00:00.000Z',
+      $updatedAt: '2000-01-01T00:00:00.000Z',
+    };
+
+    const naming = buildMetadataForPlatform(draft, 'sftp').backupNaming;
+    expect(naming?.datePrefixEnabled).toBe(false);
+    expect(naming?.yearFolderEnabled).toBe(false);
+  });
+
   it('buildMetadataForPlatform omits recordingDate for YouTube when unset', () => {
     const draft: Draft = {
       id: 'd1',

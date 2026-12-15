@@ -591,8 +591,14 @@ export interface LetsChurchDraftFields
    * - `null` — PATCH/editor clear sentinel; merge removes the override so shared is used again.
    */
   seriesTitle?: string | null;
-  /** Channel speaker id for primary-speaker attribution after transcriptReady. */
-  speakerId?: string;
+  /**
+   * Channel speaker id for primary-speaker attribution after transcriptReady.
+   * - Omitted/`undefined` — no linked id (or not present on this patch).
+   * - Non-empty string — use this channel speaker on upload / attribution.
+   * - `null` — PATCH/editor clear sentinel; merge removes any stored id so shared-mode
+   *   rematch can resolve from the effective speaker name.
+   */
+  speakerId?: string | null;
   /**
    * Per-platform speaker display name override (UI only for Let's Church).
    * - Omitted/`undefined` — use shared document-root {@link Draft.speakerName}.
