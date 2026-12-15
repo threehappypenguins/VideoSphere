@@ -1,17 +1,16 @@
 name: Publish container image
 
-# One build per push to main: tags the image with :latest, :<package.json version>, and :<sha>.
-# Git tags (v0.1.0) are optional for GitHub Releases only — they do not trigger this workflow.
+# Builds when a GitHub Release is published. Tags the image with :latest (stable
+# releases), :<release tag / package.json version>, and :<sha>.
 #
-# Skip the container build for a push: include [skip publish] anywhere in the commit message.
-# Example: git commit -m "docs: note HC4 requirement [skip publish]"
+# Create a release from main after bumping package.json. Pre-releases are built
+# but do not receive the :latest tag.
 #
-# Verify both platforms locally before push:
+# Verify both platforms locally before release:
 #   docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile .
 on:
-  push:
-    branches:
-      - main
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -27,7 +26,6 @@ env:
 jobs:
   publish:
     name: Build and push image
-    if: ${{ !contains(github.event.head_commit.message, '[skip publish]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -80,10 +78,10 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=${{ steps.pkg.outputs.version }},enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+            type=raw,value=${{ steps.pkg.outputs.version }}
+            type=raw,value=latest,enable=${{ github.event.release.prerelease == false }}
             type=sha,prefix=
-            type=ref,event=branch
 
       - name: Extract Docker Hub metadata
         id: meta_dockerhub
@@ -92,10 +90,10 @@ jobs:
         with:
           images: docker.io/${{ steps.dockerhub.outputs.username }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=${{ steps.pkg.outputs.version }},enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+            type=raw,value=${{ steps.pkg.outputs.version }}
+            type=raw,value=latest,enable=${{ github.event.release.prerelease == false }}
             type=sha,prefix=
-            type=ref,event=branch
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v7

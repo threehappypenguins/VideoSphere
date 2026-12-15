@@ -66,19 +66,21 @@ git branch -d feat/your-feature-name
 
 Write clear, descriptive commit messages. Prefixes like `feat:`, `fix:`, and `docs:` are fine when they help, but no specific format is enforced.
 
-### Skipping container image publish
+### Publishing the container image
 
-Every push to `main` runs [publish.yml](.github/workflows/publish.yml) and rebuilds the multi-arch Docker image on GHCR (and Docker Hub when configured). To push changes **without** triggering that build, include `[skip publish]` anywhere in the commit message:
+[publish.yml](.github/workflows/publish.yml) builds and pushes the multi-arch Docker image to GHCR (and Docker Hub when configured) only when a **GitHub Release** is published. Pushes to `main` no longer trigger an image build.
 
-```bash
-git commit -m "docs: update portainer notes [skip publish]"
-```
+Typical flow:
 
-Omit `[skip publish]` when `Dockerfile`, app code, or anything that should ship a new image has changed.
+1. Bump `package.json` `version` on `dev` (or a release branch), merge to `main`
+2. Create a GitHub Release whose tag matches that version (for example `1.0.2`)
+3. The publish workflow tags `:latest` (stable releases only), `:<version>`, and `:<sha>`
+
+Pre-releases are built but do not receive the `:latest` tag.
 
 ### Verifying multi-arch image builds
 
-Before pushing Dockerfile changes to `main`, confirm both platforms build successfully (same as CI):
+Before publishing a release that includes Dockerfile changes, confirm both platforms build successfully (same as CI):
 
 ```bash
 docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile .
