@@ -494,7 +494,8 @@ describe('DraftMetadataModal YouTube import entry point', () => {
       errorMessage: 'boom',
       r2Key: null,
       uploadJobId: null,
-      distributeQueued: false,
+      // The failed run had been queued for upload; the restarted job starts unqueued.
+      distributeQueued: true,
       $createdAt: '2026-01-01T00:00:00.000Z',
       $updatedAt: '2026-01-01T00:05:00.000Z',
     };
@@ -541,6 +542,7 @@ describe('DraftMetadataModal YouTube import entry point', () => {
 
     expect(screen.getByText(/YouTube import:\s*Queued/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^retry import$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Upload queued/)).not.toBeInTheDocument();
   });
 
   it('queues Upload & Save while a YouTube import is still downloading', async () => {

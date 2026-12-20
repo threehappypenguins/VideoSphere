@@ -347,6 +347,10 @@ export function YouTubeImportModal({
         status: 'pending',
         progressPercent: 0,
         errorMessage: null,
+        // A restarted job begins unqueued and unstaged, whatever the failed one had reached.
+        distributeQueued: false,
+        r2Key: null,
+        uploadJobId: null,
       });
     } catch (error) {
       activeJobIdRef.current = previousActiveJobId;

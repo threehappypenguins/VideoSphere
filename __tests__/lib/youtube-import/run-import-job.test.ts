@@ -55,6 +55,7 @@ import {
   buildYoutubeImportUploadKey,
   computeDownloadPhaseProgressPercent,
   computeTrimOffsets,
+  createLineBuffer,
   parseFfmpegTimeSeconds,
   parseYtDlpDownloadPercent,
   parseYtDlpDownloadProgressLine,
@@ -232,6 +233,96 @@ describe('fragmented (DASH) download progress across stream boundaries', () => {
     expect(byLabel['audio start']).toBeLessThan(51);
     expect(byLabel['audio mid']).toBeCloseTo(75, 0);
     expect(byLabel['audio finished']).toBeCloseTo(100, 1);
+  });
+});
+
+describe('createLineBuffer', () => {
+  it('holds back a trailing partial line until it is completed', () => {
+    const received: string[] = [];
+    const buffer = createLineBuffer((text) => received.push(text));
+
+    buffer.push('[download] Destination: /tmp/a\n[download]  50.0% of ~ 10.00MiB (fr');
+    expect(received).toEqual(['[download] Destination: /tmp/a\n']);
+
+    buffer.push('ag 5/10)\n');
+    expect(received).toEqual([
+      '[download] Destination: /tmp/a\n',
+      '[download]  50.0% of ~ 10.00MiB (frag 5/10)\n',
+    ]);
+  });
+
+  it('flushes an unterminated final line and keeps pipes independent', () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const stdout = createLineBuffer((text) => out.push(text));
+    const stderr = createLineBuffer((text) => err.push(text));
+
+    stdout.push('[download] 10.0% of 1.00MiB');
+    stderr.push('WARNING: something\n');
+    stdout.flush();
+
+    expect(out).toEqual(['[download] 10.0% of 1.00MiB']);
+    expect(err).toEqual(['WARNING: something\n']);
+  });
+});
+
+describe('progress tracking with chunks that end mid-line', () => {
+  const output = [
+    '[info] abc: Downloading 1 format(s): 137+140\n',
+    '[download] Destination: /tmp/job/download.f137.mp4\n',
+    '[download]  50.0% of ~ 373.99MiB at 900.79KiB/s ETA 06:50 (frag 1493/2986)\n',
+    '[download] 100.0% of ~ 468.29MiB at 960.02KiB/s ETA 00:00 (frag 2986/2986)\n',
+    '[download] 100% of  468.29MiB in 00:12:00 at 650.00KiB/s\n',
+    '[download] Destination: /tmp/job/download.f140.m4a\n',
+    '[download]  50.0% of ~  95.08MiB at 159.47KiB/s ETA 05:52 (frag 1493/2986)\n',
+    '[download] 100.0% of ~  95.11MiB at 146.59KiB/s ETA 00:00 (frag 2986/2986)\n',
+  ].join('');
+
+  function trackWithChunkSize(chunkSize: number): number[] {
+    const tracker = new YtDlpMultiStreamDownloadProgressTracker();
+    const percents: number[] = [];
+    const buffer = createLineBuffer((text) => {
+      const percent = tracker.update(text);
+      if (percent != null) percents.push(percent);
+    });
+    for (let i = 0; i < output.length; i += chunkSize) {
+      buffer.push(output.slice(i, i + chunkSize));
+    }
+    buffer.flush();
+    return percents;
+  }
+
+  it('reports the same progress however the output is split into chunks', () => {
+    // Reference: every complete line fed on its own.
+    const reference = trackWithChunkSize(1_000_000);
+    const perLineTracker = new YtDlpMultiStreamDownloadProgressTracker();
+    const perLine = output
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => perLineTracker.update(line))
+      .filter((p): p is number => p != null);
+
+    expect(perLine).toEqual([25, 50, 50, 75, 100]);
+    expect(reference).toEqual([100]);
+
+    for (const chunkSize of [1, 7, 23, 40, 64]) {
+      const percents = trackWithChunkSize(chunkSize);
+      expect(percents).toEqual([...percents].sort((a, b) => a - b));
+      expect(percents.filter((p) => p === 50)).toHaveLength(perLine.filter((p) => p === 50).length);
+      expect(percents).toEqual(perLine);
+    }
+  });
+
+  it('would lose markers without line buffering (regression guard for the test itself)', () => {
+    const tracker = new YtDlpMultiStreamDownloadProgressTracker();
+    const percents: number[] = [];
+    for (let i = 0; i < output.length; i += 23) {
+      const percent = tracker.update(output.slice(i, i + 23));
+      if (percent != null) percents.push(percent);
+    }
+    const buffered = trackWithChunkSize(23);
+
+    expect(percents).not.toEqual(buffered);
   });
 });
 

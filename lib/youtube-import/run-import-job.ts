@@ -112,6 +112,54 @@ export function parseYtDlpDownloadProgressLine(chunk: string): YtDlpDownloadProg
   };
 }
 
+/** Longest unterminated line kept in memory before it is handed on as-is. */
+const LINE_BUFFER_MAX_PENDING_CHARS = 64 * 1024;
+
+/**
+ * Line-buffered view over a process output pipe.
+ * @property push - Adds a raw pipe chunk; complete lines are forwarded, a trailing partial line is held back.
+ * @property flush - Forwards any held-back partial line (call when the process ends).
+ */
+export interface LineBuffer {
+  push: (chunk: string) => void;
+  flush: () => void;
+}
+
+/**
+ * Re-aligns arbitrary pipe chunks to line boundaries. Child-process `data` events can end in the
+ * middle of a line, which would split markers such as `(frag a/b)` or `Destination:` in two.
+ * Use one buffer per pipe (stdout and stderr interleave, so they must not share a buffer).
+ * @param onText - Receives text made of whole lines (each ending with its line terminator).
+ * @returns Buffer with `push` for incoming chunks and `flush` for the end of the stream.
+ */
+export function createLineBuffer(onText: (text: string) => void): LineBuffer {
+  let pending = '';
+
+  return {
+    push(chunk: string) {
+      pending += chunk;
+      const lastBreak = Math.max(pending.lastIndexOf('\n'), pending.lastIndexOf('\r'));
+      if (lastBreak >= 0) {
+        const complete = pending.slice(0, lastBreak + 1);
+        pending = pending.slice(lastBreak + 1);
+        onText(complete);
+      }
+      if (pending.length > LINE_BUFFER_MAX_PENDING_CHARS) {
+        const overflow = pending;
+        pending = '';
+        onText(overflow);
+      }
+    },
+    flush() {
+      if (pending) {
+        const rest = pending;
+        pending = '';
+        onText(rest);
+      }
+    },
+  };
+}
+
 interface TrackedDownloadStream {
   totalBytes: number | null;
   completed: boolean;
@@ -478,6 +526,10 @@ async function downloadYoutubeSource(
     void updateYoutubeImportJobStatus(jobId, { progressPercent: overallPercent });
   };
 
+  // Pipe chunks are not line-aligned; buffer each pipe so markers are never split across chunks.
+  const stdoutLines = createLineBuffer(handleDownloadProgressChunk);
+  const stderrLines = createLineBuffer(handleDownloadProgressChunk);
+
   await runSpawnCollecting(
     'yt-dlp',
     [
@@ -505,11 +557,13 @@ async function downloadYoutubeSource(
     ],
     'yt-dlp source download',
     {
-      onStderrChunk: handleDownloadProgressChunk,
-      onStdoutChunk: handleDownloadProgressChunk,
+      onStderrChunk: stderrLines.push,
+      onStdoutChunk: stdoutLines.push,
       isCancelled: () => isImportJobCancelled(jobId),
     }
   );
+  stdoutLines.flush();
+  stderrLines.flush();
 
   return readDownloadMetadata(workDir, jobId);
 }

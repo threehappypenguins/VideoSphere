@@ -4095,6 +4095,10 @@ export function DraftMetadataModal({
         status: 'pending',
         progressPercent: 0,
         errorMessage: null,
+        // A restarted job begins unqueued and unstaged, whatever the failed one had reached.
+        distributeQueued: false,
+        r2Key: null,
+        uploadJobId: null,
       });
       await loadDraftYoutubeImport(draftIdForReload);
       toast.success('YouTube import restarted');
