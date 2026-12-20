@@ -476,6 +476,73 @@ describe('DraftMetadataModal YouTube import entry point', () => {
     });
   });
 
+  it('keeps showing the restarted import when reloading it fails after a retry', async () => {
+    const user = userEvent.setup({ delay: null });
+    const startSpy = vi.fn();
+    let retried = false;
+    const failedJob = {
+      id: 'import-job-failed',
+      userId: 'user-1',
+      draftId: 'draft-video-regression',
+      sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      youtubeVideoId: 'dQw4w9WgXcQ',
+      livestreamId: null,
+      startSeconds: 0,
+      endSeconds: 3600,
+      status: 'failed',
+      progressPercent: 70,
+      errorMessage: 'boom',
+      r2Key: null,
+      uploadJobId: null,
+      distributeQueued: false,
+      $createdAt: '2026-01-01T00:00:00.000Z',
+      $updatedAt: '2026-01-01T00:05:00.000Z',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+
+        if (url.endsWith('/api/youtube-import/start') && init?.method === 'POST') {
+          startSpy();
+          retried = true;
+          return { ok: true, json: async () => ({ jobId: 'import-job-new' }) } as Response;
+        }
+
+        if (
+          url.includes('/api/drafts/draft-video-regression/youtube-import') &&
+          init?.method !== 'POST'
+        ) {
+          // After the retry, reloading the import fails.
+          if (retried) {
+            return { ok: false, json: async () => ({ message: 'boom' }) } as Response;
+          }
+          return { ok: true, json: async () => ({ data: failedJob }) } as Response;
+        }
+
+        if (url.includes('/api/drafts/') && url.includes('/used-platforms')) {
+          return { ok: true, json: async () => ({ data: [] }) } as Response;
+        }
+
+        return { ok: true, json: async () => ({ data: [] }) } as Response;
+      })
+    );
+
+    renderVideoModal();
+    await screen.findByRole('dialog');
+
+    await user.click(await screen.findByRole('button', { name: /^retry import$/i }));
+
+    await waitFor(() => {
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(toast.success).toHaveBeenCalledWith('YouTube import restarted');
+    });
+
+    expect(screen.getByText(/YouTube import:\s*Queued/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^retry import$/i })).not.toBeInTheDocument();
+  });
+
   it('queues Upload & Save while a YouTube import is still downloading', async () => {
     const user = userEvent.setup({ delay: null });
     const queueDistributeSpy = vi.fn();

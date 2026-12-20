@@ -1007,27 +1007,43 @@ export function DraftMetadataModal({
     }
   };
 
-  const loadDraftYoutubeImport = useCallback(async (id: string, signal?: AbortSignal) => {
-    try {
-      const response = await fetch(`/api/drafts/${id}/youtube-import`, {
-        cache: 'no-store',
-        signal,
-      });
-      if (signal?.aborted) return;
-      if (!response.ok) {
-        setDraftYoutubeImport(null);
-        return;
+  /**
+   * Loads the draft's YouTube import job into state.
+   *
+   * A failed or aborted load keeps the job already shown (so a transient error cannot hide a
+   * running import or stop its polling); it only drops a job that belongs to another draft.
+   * @param id - Draft id to load the import for.
+   * @param signal - Optional abort signal for the request.
+   * @returns `true` when the server response was applied, `false` on failure or abort.
+   */
+  const loadDraftYoutubeImport = useCallback(
+    async (id: string, signal?: AbortSignal): Promise<boolean> => {
+      const dropStaleImport = () =>
+        setDraftYoutubeImport((current) => (current && current.draftId !== id ? null : current));
+      try {
+        const response = await fetch(`/api/drafts/${id}/youtube-import`, {
+          cache: 'no-store',
+          signal,
+        });
+        if (signal?.aborted) return false;
+        if (!response.ok) {
+          dropStaleImport();
+          return false;
+        }
+        const payload = (await response.json()) as ApiResponse<YoutubeImportJob | null>;
+        setDraftYoutubeImport(payload.data ?? null);
+        return true;
+      } catch (error) {
+        if (signal?.aborted) return false;
+        const isAbortError =
+          (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
+        if (isAbortError) return false;
+        dropStaleImport();
+        return false;
       }
-      const payload = (await response.json()) as ApiResponse<YoutubeImportJob | null>;
-      setDraftYoutubeImport(payload.data ?? null);
-    } catch (error) {
-      if (signal?.aborted) return;
-      const isAbortError =
-        (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
-      if (isAbortError) return;
-      setDraftYoutubeImport(null);
-    }
-  }, []);
+    },
+    []
+  );
 
   /** Reconcile thumbnail fields with the server after distribute consumes and clears them. */
   const syncDraftThumbnailFromServer = useCallback(
@@ -4071,7 +4087,15 @@ export function DraftMetadataModal({
 
     setIsYoutubeImportConfirmBusy(true);
     try {
-      await retryYoutubeImportJob(failedJob);
+      const newJobId = await retryYoutubeImportJob(failedJob);
+      // Show the restarted job right away so polling starts even if the reload below fails.
+      setDraftYoutubeImport({
+        ...failedJob,
+        id: newJobId,
+        status: 'pending',
+        progressPercent: 0,
+        errorMessage: null,
+      });
       await loadDraftYoutubeImport(draftIdForReload);
       toast.success('YouTube import restarted');
     } catch (error) {

@@ -133,6 +133,8 @@ export function YouTubeImportModal({
     []
   );
   const completionHandledRef = useRef(false);
+  /** Job whose poll results may be applied; `null` while a retry is replacing the failed job. */
+  const activeJobIdRef = useRef<string | null>(null);
 
   const resetModalState = useCallback(() => {
     setStep('source');
@@ -331,9 +333,13 @@ export function YouTubeImportModal({
 
     setIsRetrying(true);
     setErrorMessage(null);
+    // Drop any poll of the failed job that is still in flight: it must not overwrite the new job.
+    const previousActiveJobId = activeJobIdRef.current;
+    activeJobIdRef.current = null;
     try {
       const newJobId = await retryYoutubeImportJob(jobStatus);
       completionHandledRef.current = false;
+      activeJobIdRef.current = newJobId;
       setJobId(newJobId);
       setJobStatus({
         ...jobStatus,
@@ -343,6 +349,7 @@ export function YouTubeImportModal({
         errorMessage: null,
       });
     } catch (error) {
+      activeJobIdRef.current = previousActiveJobId;
       setErrorMessage(error instanceof Error ? error.message : 'Failed to retry YouTube import');
     } finally {
       setIsRetrying(false);
@@ -408,7 +415,16 @@ export function YouTubeImportModal({
   }, [jobId, loadLivestreams, open, step]);
 
   useEffect(() => {
-    if (!open || step !== 'progress' || !jobId) return;
+    activeJobIdRef.current = jobId;
+  }, [jobId]);
+
+  // Terminal jobs (failed, cancelled, completed) never change again, so stop polling them.
+  // Keep polling until the displayed status belongs to the tracked job.
+  const shouldPollJob =
+    jobStatus == null || jobStatus.id !== jobId || isActiveYoutubeImportStatus(jobStatus.status);
+
+  useEffect(() => {
+    if (!open || step !== 'progress' || !jobId || !shouldPollJob) return;
 
     let disposed = false;
     const controller = new AbortController();
@@ -422,7 +438,9 @@ export function YouTubeImportModal({
         if (!response.ok || disposed) return;
 
         const payload = (await response.json()) as ApiResponse<YoutubeImportJob>;
-        if (!payload.data || disposed) return;
+        // `disposed` only flips once React runs this effect's cleanup, which can be after a
+        // retry has already queued the new job; the ref changes synchronously with it.
+        if (!payload.data || disposed || activeJobIdRef.current !== jobId) return;
 
         setJobStatus(payload.data);
       } catch {
@@ -440,7 +458,7 @@ export function YouTubeImportModal({
       controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [jobId, open, step]);
+  }, [jobId, open, shouldPollJob, step]);
 
   useEffect(() => {
     if (!jobStatus || jobStatus.status !== 'completed' || completionHandledRef.current) {

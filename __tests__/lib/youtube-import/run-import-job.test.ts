@@ -192,6 +192,49 @@ describe('parseYtDlpDownloadProgressLine', () => {
   });
 });
 
+describe('fragmented (DASH) download progress across stream boundaries', () => {
+  /** Feeds the line sequence yt-dlp prints for `137+140`, including each stream's closing lines. */
+  function runFullDownload() {
+    const tracker = new YtDlpMultiStreamDownloadProgressTracker();
+    const seen: Array<{ label: string; percent: number | null }> = [];
+    const feed = (label: string, line: string) =>
+      seen.push({ label, percent: tracker.update(line) });
+
+    feed('formats', '[info] abc: Downloading 1 format(s): 137+140');
+    feed('video dest', '[download] Destination: /tmp/job/download.f137.mp4');
+    feed('video init', '[download] 100.0% of ~   1.00KiB at 3.73KiB/s ETA Unknown (frag 0/2986)');
+    feed('video mid', '[download]  50.0% of ~ 373.99MiB at 900.79KiB/s ETA 06:50 (frag 1493/2986)');
+    feed(
+      'video last frag',
+      '[download] 100.0% of ~ 468.29MiB at 960.02KiB/s ETA 00:00 (frag 2986/2986)'
+    );
+    feed('video finished', '[download] 100% of  468.29MiB in 00:12:00 at 650.00KiB/s');
+    feed('audio dest', '[download] Destination: /tmp/job/download.f140.m4a');
+    feed('audio start', '[download]   0.3% of ~  83.51MiB at 145.69KiB/s ETA 10:02 (frag 8/2986)');
+    feed('audio mid', '[download]  50.0% of ~  95.08MiB at 159.47KiB/s ETA 05:52 (frag 1493/2986)');
+    feed(
+      'audio last frag',
+      '[download] 100.0% of ~  95.11MiB at 146.59KiB/s ETA 00:00 (frag 2986/2986)'
+    );
+    feed('audio finished', '[download] 100% of   95.11MiB in 00:09:00 at 180.00KiB/s');
+    return seen;
+  }
+
+  it('keeps video and audio at equal weights and never moves backwards', () => {
+    const seen = runFullDownload();
+    const byLabel = Object.fromEntries(seen.map((s) => [s.label, s.percent]));
+    const percents = seen.map((s) => s.percent).filter((p): p is number => p != null);
+
+    expect(percents).toEqual([...percents].sort((a, b) => a - b));
+    // Video done (its closing `100%` line must not create an extra stream).
+    expect(byLabel['video finished']).toBeCloseTo(50, 1);
+    expect(byLabel['audio start']).toBeGreaterThan(49.9);
+    expect(byLabel['audio start']).toBeLessThan(51);
+    expect(byLabel['audio mid']).toBeCloseTo(75, 0);
+    expect(byLabel['audio finished']).toBeCloseTo(100, 1);
+  });
+});
+
 describe('fragmented (DASH) download progress', () => {
   it('uses the fragment ratio and ignores the growing size estimate', () => {
     expect(

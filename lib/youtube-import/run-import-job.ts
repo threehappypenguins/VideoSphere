@@ -128,9 +128,15 @@ export class YtDlpMultiStreamDownloadProgressTracker {
   private currentStreamIndex = -1;
   /** Number of streams yt-dlp announced it will download (1 until announced). */
   private expectedStreams = 1;
+  /**
+   * True once yt-dlp has printed a `[download] Destination:` line. From then on streams are
+   * delimited by those lines only: a stream's closing `100%` line (printed after its last
+   * `frag n/n` line) must update that stream instead of starting a new one.
+   */
+  private sawDestination = false;
 
   /**
-   * Incorporates one yt-dlp stdout/stderr chunk.
+   * Incorporates one yt-dlp stdout/stderr chunk (one or more lines).
    * @param chunk - stdout/stderr fragment from yt-dlp.
    * @returns Combined download percent across all streams, or `null` when no progress line is present.
    */
@@ -142,23 +148,47 @@ export class YtDlpMultiStreamDownloadProgressTracker {
       this.expectedStreams = Math.max(1, formatsMatch[1].split('+').length);
     }
 
-    const parsed = parseYtDlpDownloadProgressLine(chunk);
-    if (!parsed) {
-      return null;
+    let overallPercent: number | null = null;
+
+    for (const line of chunk.split(/\r?\n/)) {
+      if (/\[download\]\s+Destination:/.test(line)) {
+        this.beginDestinationStream();
+        continue;
+      }
+
+      const parsed = parseYtDlpDownloadProgressLine(line);
+      if (!parsed) {
+        continue;
+      }
+
+      if (this.sawDestination) {
+        if (this.currentStreamIndex < 0) {
+          this.startNewStream(parsed.percent, parsed.totalBytes);
+        }
+      } else {
+        this.ensureCurrentStream(parsed.percent, parsed.totalBytes);
+      }
+
+      const stream = this.streams[this.currentStreamIndex];
+      if (parsed.totalBytes != null) {
+        stream.totalBytes = parsed.totalBytes;
+      }
+      stream.lastPercent = parsed.percent;
+      if (parsed.percent >= 100) {
+        stream.completed = true;
+      }
+
+      overallPercent = this.computeOverallPercent();
     }
 
-    this.ensureCurrentStream(parsed.percent, parsed.totalBytes);
+    return overallPercent;
+  }
 
-    const stream = this.streams[this.currentStreamIndex];
-    if (parsed.totalBytes != null) {
-      stream.totalBytes = parsed.totalBytes;
-    }
-    stream.lastPercent = parsed.percent;
-    if (parsed.percent >= 100) {
-      stream.completed = true;
-    }
-
-    return this.computeOverallPercent();
+  /** Closes the current stream (if any) and starts the one announced by a `Destination:` line. */
+  private beginDestinationStream(): void {
+    this.sawDestination = true;
+    this.completeCurrentStream();
+    this.startNewStream(0, null);
   }
 
   private ensureCurrentStream(percent: number, totalBytes: number | null): void {
@@ -207,9 +237,11 @@ export class YtDlpMultiStreamDownloadProgressTracker {
   }
 
   private computeOverallPercent(): number {
-    const allSizesKnown = this.streams.every(
-      (stream) => stream.totalBytes != null && stream.totalBytes > 0
-    );
+    // Byte weighting is only valid once every announced stream has been seen; otherwise a
+    // finished first stream would read as 100% before the next one starts.
+    const allSizesKnown =
+      this.streams.length >= this.expectedStreams &&
+      this.streams.every((stream) => stream.totalBytes != null && stream.totalBytes > 0);
 
     if (allSizesKnown) {
       let downloadedBytes = 0;
