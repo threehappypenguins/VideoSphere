@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
         {
           error: 'Precondition Failed',
           message:
-            'Configure STT (OpenRouter or Groq) and OpenRouter translation before ingesting audio.',
+            'Configure a streaming STT provider and caption translation before ingesting audio.',
           statusCode: 412,
         } satisfies ApiError,
         { status: 412 }

@@ -18,10 +18,9 @@ export interface TranslationLanguageOption {
 }
 
 /**
- * Languages curated for the suggested stack:
- * Groq/OpenRouter Whisper STT (`whisper-large-v3*`) plus OpenRouter chat translate
- * (e.g. `openai/gpt-oss-20b:free`). This is not fetched from provider APIs — models
- * do not expose a reliable language catalog.
+ * Languages curated for live translation across the supported streaming STT providers and
+ * caption translation backends (Google Cloud Translation, Groq chat, OpenRouter chat).
+ * This is not fetched from provider APIs — they do not expose a reliable language catalog.
  *
  * Mandarin (`zh`) and Cantonese (`yue`) are separate so translate text and TTS voices
  * stay aligned (GCP uses `cmn-*` vs `yue-HK-*`).
@@ -128,18 +127,6 @@ export function translationLanguagePublicLabel(code: string): string {
  */
 export function translationPromptLanguageName(code: string): string {
   return translationLanguagePublicLabel(code);
-}
-
-/**
- * Whisper / Groq STT `language` hint for a curated translation language.
- * @param code - Channel source language code.
- * @returns Provider language tag (e.g. `zh`, `yue`).
- */
-export function sttLanguageHintForTranslationLanguage(code: string): string {
-  const normalized = normalizeTranslationLanguageCode(code);
-  // Whisper-compatible tags: Mandarin stays `zh`; Cantonese uses `yue` when supported.
-  if (normalized === 'zh' || normalized === 'yue') return normalized;
-  return normalized || 'en';
 }
 
 /**
