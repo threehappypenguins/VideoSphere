@@ -83,6 +83,7 @@ import { SearchableSelect } from '@/components/drafts/SearchableSelect';
 import { VimeoCategoryPicker } from '@/components/drafts/VimeoCategoryPicker';
 import { YouTubeTimezoneSelect } from '@/components/drafts/YouTubeTimezoneSelect';
 import { YouTubeImportModal } from '@/components/youtube-import/YouTubeImportModal';
+import { retryYoutubeImportJob } from '@/lib/youtube-import/retry-import-client';
 import {
   formatYoutubeImportStatusLabel,
   isActiveYoutubeImportStatus,
@@ -2649,7 +2650,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: resolved?.id,
+          seriesId: resolved?.id ?? null,
         },
       };
     } else if (value.targets.includes('lets_church')) {
@@ -2658,7 +2659,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: undefined,
+          seriesId: null,
         },
       };
     }
@@ -2716,7 +2717,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: resolved?.id,
+          seriesId: resolved?.id ?? null,
         },
       };
     } else if (value.targets.includes('lets_church')) {
@@ -2725,7 +2726,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: undefined,
+          seriesId: null,
         },
       };
     }
@@ -4062,6 +4063,23 @@ export function DraftMetadataModal({
     setYoutubeImportDraftId(draftIdForImport);
     setShowYouTubeImportModal(true);
   };
+
+  const handleRetryDraftYoutubeImport = useCallback(async () => {
+    const failedJob = draftYoutubeImport;
+    const draftIdForReload = draftId ?? value?.id;
+    if (!failedJob || failedJob.status !== 'failed' || !draftIdForReload) return;
+
+    setIsYoutubeImportConfirmBusy(true);
+    try {
+      await retryYoutubeImportJob(failedJob);
+      await loadDraftYoutubeImport(draftIdForReload);
+      toast.success('YouTube import restarted');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to retry YouTube import');
+    } finally {
+      setIsYoutubeImportConfirmBusy(false);
+    }
+  }, [draftId, draftYoutubeImport, loadDraftYoutubeImport, value?.id]);
 
   const handleClearYoutubeImportConfirm = useCallback(async () => {
     setIsYoutubeImportConfirmBusy(true);
@@ -6666,7 +6684,7 @@ export function DraftMetadataModal({
                             hint=""
                             onSeriesChange={(next) =>
                               updateLetsChurchFields({
-                                seriesId: next?.seriesId,
+                                seriesId: next?.seriesId ?? null,
                                 seriesTitle: next?.seriesTitle ?? '',
                               })
                             }
@@ -6691,7 +6709,7 @@ export function DraftMetadataModal({
                               ...value.platforms,
                               lets_church: {
                                 ...value.platforms.lets_church,
-                                seriesId: next?.seriesId,
+                                seriesId: next?.seriesId ?? null,
                                 seriesTitle: null,
                               },
                             },
@@ -7278,6 +7296,18 @@ export function DraftMetadataModal({
                   ) : null}
                   {!youtubeImportActive && (youtubeImportFailed || youtubeImportStaged) ? (
                     <div className="flex flex-wrap gap-2 pt-1">
+                      {youtubeImportFailed ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleRetryDraftYoutubeImport();
+                          }}
+                          disabled={uploadComplete || uploading || isYoutubeImportConfirmBusy}
+                          className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
+                        >
+                          {isYoutubeImportConfirmBusy ? 'Retrying…' : 'Retry import'}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {

@@ -37,6 +37,7 @@ import {
   formatYoutubeImportStatusLabel,
   isActiveYoutubeImportStatus,
 } from '@/lib/youtube-import/import-job-ui';
+import { retryYoutubeImportJob } from '@/lib/youtube-import/retry-import-client';
 import type { ApiResponse, Livestream, YoutubeImportJob } from '@/types';
 import type { YouTubeImportResolvedSource } from '@/lib/youtube-import/resolve-source';
 
@@ -111,6 +112,7 @@ export function YouTubeImportModal({
   const [isResolving, setIsResolving] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [showCancelImportConfirm, setShowCancelImportConfirm] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflictActiveJobId, setConflictActiveJobId] = useState<string | null>(null);
@@ -323,6 +325,29 @@ export function YouTubeImportModal({
     completionHandledRef.current = false;
     void loadLivestreams(0);
   }, [loadLivestreams]);
+
+  const handleRetryFailedImport = useCallback(async () => {
+    if (!jobStatus || jobStatus.status !== 'failed') return;
+
+    setIsRetrying(true);
+    setErrorMessage(null);
+    try {
+      const newJobId = await retryYoutubeImportJob(jobStatus);
+      completionHandledRef.current = false;
+      setJobId(newJobId);
+      setJobStatus({
+        ...jobStatus,
+        id: newJobId,
+        status: 'pending',
+        progressPercent: 0,
+        errorMessage: null,
+      });
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to retry YouTube import');
+    } finally {
+      setIsRetrying(false);
+    }
+  }, [jobStatus]);
 
   const handleCancelImport = useCallback(async () => {
     if (!jobId) return;
@@ -729,9 +754,30 @@ export function YouTubeImportModal({
                 <p className="text-sm text-destructive">
                   {jobStatus.errorMessage?.trim() || 'The import failed.'}
                 </p>
-                <Button type="button" variant="outline" onClick={handleRetryAfterFailure}>
-                  Try a different source
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleRetryFailedImport()}
+                    disabled={isRetrying}
+                  >
+                    {isRetrying ? (
+                      <>
+                        <Loader2 className="animate-spin" />
+                        Retrying…
+                      </>
+                    ) : (
+                      'Retry import'
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleRetryAfterFailure}
+                    disabled={isRetrying}
+                  >
+                    Try a different source
+                  </Button>
+                </div>
               </div>
             ) : (
               <>

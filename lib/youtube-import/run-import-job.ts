@@ -94,6 +94,15 @@ export function parseYtDlpDownloadProgressLine(chunk: string): YtDlpDownloadProg
     return null;
   }
 
+  // Fragmented (DASH) downloads print an estimated size that keeps growing and an initial
+  // `100%` for the tiny init segment. Use the fragment ratio and ignore the size estimate so
+  // the tracker neither splits the stream nor marks it complete early.
+  const fragMatch = /\(frag\s+(\d+)\/(\d+)\)/.exec(chunk);
+  if (fragMatch && Number(fragMatch[2]) > 0) {
+    const fragPercent = Math.min(100, (Number(fragMatch[1]) / Number(fragMatch[2])) * 100);
+    return { percent: fragPercent, totalBytes: null };
+  }
+
   const sizeMatch =
     /\[download\][^\n]*%\s+of\s+~?\s*([\d.]+)\s*(KiB|MiB|GiB|TiB|KB|MB|GB|B)\b/i.exec(chunk);
 
@@ -117,6 +126,8 @@ interface TrackedDownloadStream {
 export class YtDlpMultiStreamDownloadProgressTracker {
   private streams: TrackedDownloadStream[] = [];
   private currentStreamIndex = -1;
+  /** Number of streams yt-dlp announced it will download (1 until announced). */
+  private expectedStreams = 1;
 
   /**
    * Incorporates one yt-dlp stdout/stderr chunk.
@@ -124,6 +135,13 @@ export class YtDlpMultiStreamDownloadProgressTracker {
    * @returns Combined download percent across all streams, or `null` when no progress line is present.
    */
   update(chunk: string): number | null {
+    // yt-dlp announces the formats up front (e.g. `Downloading 1 format(s): 137+140`), so the
+    // video+audio split is known before the first audio byte arrives.
+    const formatsMatch = /Downloading\s+\d+\s+format\(s\):\s*(\S+)/.exec(chunk);
+    if (formatsMatch) {
+      this.expectedStreams = Math.max(1, formatsMatch[1].split('+').length);
+    }
+
     const parsed = parseYtDlpDownloadProgressLine(chunk);
     if (!parsed) {
       return null;
@@ -211,7 +229,7 @@ export class YtDlpMultiStreamDownloadProgressTracker {
       return totalBytes > 0 ? (downloadedBytes / totalBytes) * 100 : 0;
     }
 
-    const streamWeight = 100 / this.streams.length;
+    const streamWeight = 100 / Math.max(this.streams.length, this.expectedStreams);
     let combinedPercent = 0;
 
     for (const [index, stream] of this.streams.entries()) {

@@ -192,6 +192,48 @@ describe('parseYtDlpDownloadProgressLine', () => {
   });
 });
 
+describe('fragmented (DASH) download progress', () => {
+  it('uses the fragment ratio and ignores the growing size estimate', () => {
+    expect(
+      parseYtDlpDownloadProgressLine(
+        '[download]  11.1% of ~ 324.99MiB at 684.56KiB/s (frag 330/2986)'
+      )
+    ).toEqual({ percent: (330 / 2986) * 100, totalBytes: null });
+    expect(
+      parseYtDlpDownloadProgressLine('[download] 100.0% of ~   1.00KiB at 3.73KiB/s (frag 0/2986)')
+    ).toEqual({ percent: 0, totalBytes: null });
+  });
+
+  it('does not jump to ~68% early or drop when audio starts (regression from a real run)', () => {
+    const tracker = new YtDlpMultiStreamDownloadProgressTracker();
+    tracker.update('[info] uDP70a3vvqk: Downloading 1 format(s): 137+140');
+
+    // Growing estimates seen in a real run must not complete the stream early.
+    tracker.update('[download] 100.0% of ~   1.00KiB at 3.73KiB/s ETA Unknown (frag 0/2986)');
+    tracker.update('[download]   0.1% of ~   8.75MiB at 3.73KiB/s ETA Unknown (frag 0/2986)');
+    tracker.update('[download]   0.1% of ~  43.74MiB at 3.73KiB/s ETA Unknown (frag 1/2986)');
+    const early = tracker.update('[download]   5.2% of ~ 373.99MiB at 900.79KiB/s (frag 155/2986)');
+    expect(early).toBeLessThan(5);
+
+    const videoNearlyDone = tracker.update(
+      '[download]  96.8% of ~ 468.29MiB at 960.02KiB/s (frag 2888/2986)'
+    );
+    expect(videoNearlyDone).toBeLessThan(50);
+
+    // Audio starts: overall progress must not fall back.
+    const audioStarts = tracker.update(
+      '[download]   0.3% of ~  83.51MiB at 145.69KiB/s (frag 8/2986)'
+    );
+    expect(audioStarts).toBeGreaterThanOrEqual(videoNearlyDone as number);
+    expect(audioStarts).toBeGreaterThan(49);
+    expect(audioStarts).toBeLessThan(52);
+
+    expect(
+      tracker.update('[download]  98.1% of ~  95.11MiB at 146.59KiB/s (frag 2927/2986)')
+    ).toBeGreaterThan(95);
+  });
+});
+
 describe('YtDlpMultiStreamDownloadProgressTracker', () => {
   it('weights video and audio downloads into one continuous percent', () => {
     const tracker = new YtDlpMultiStreamDownloadProgressTracker();
