@@ -83,6 +83,7 @@ import { SearchableSelect } from '@/components/drafts/SearchableSelect';
 import { VimeoCategoryPicker } from '@/components/drafts/VimeoCategoryPicker';
 import { YouTubeTimezoneSelect } from '@/components/drafts/YouTubeTimezoneSelect';
 import { YouTubeImportModal } from '@/components/youtube-import/YouTubeImportModal';
+import { retryYoutubeImportJob } from '@/lib/youtube-import/retry-import-client';
 import {
   formatYoutubeImportStatusLabel,
   isActiveYoutubeImportStatus,
@@ -1006,27 +1007,43 @@ export function DraftMetadataModal({
     }
   };
 
-  const loadDraftYoutubeImport = useCallback(async (id: string, signal?: AbortSignal) => {
-    try {
-      const response = await fetch(`/api/drafts/${id}/youtube-import`, {
-        cache: 'no-store',
-        signal,
-      });
-      if (signal?.aborted) return;
-      if (!response.ok) {
-        setDraftYoutubeImport(null);
-        return;
+  /**
+   * Loads the draft's YouTube import job into state.
+   *
+   * A failed or aborted load keeps the job already shown (so a transient error cannot hide a
+   * running import or stop its polling); it only drops a job that belongs to another draft.
+   * @param id - Draft id to load the import for.
+   * @param signal - Optional abort signal for the request.
+   * @returns `true` when the server response was applied, `false` on failure or abort.
+   */
+  const loadDraftYoutubeImport = useCallback(
+    async (id: string, signal?: AbortSignal): Promise<boolean> => {
+      const dropStaleImport = () =>
+        setDraftYoutubeImport((current) => (current && current.draftId !== id ? null : current));
+      try {
+        const response = await fetch(`/api/drafts/${id}/youtube-import`, {
+          cache: 'no-store',
+          signal,
+        });
+        if (signal?.aborted) return false;
+        if (!response.ok) {
+          dropStaleImport();
+          return false;
+        }
+        const payload = (await response.json()) as ApiResponse<YoutubeImportJob | null>;
+        setDraftYoutubeImport(payload.data ?? null);
+        return true;
+      } catch (error) {
+        if (signal?.aborted) return false;
+        const isAbortError =
+          (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
+        if (isAbortError) return false;
+        dropStaleImport();
+        return false;
       }
-      const payload = (await response.json()) as ApiResponse<YoutubeImportJob | null>;
-      setDraftYoutubeImport(payload.data ?? null);
-    } catch (error) {
-      if (signal?.aborted) return;
-      const isAbortError =
-        (error instanceof DOMException || error instanceof Error) && error.name === 'AbortError';
-      if (isAbortError) return;
-      setDraftYoutubeImport(null);
-    }
-  }, []);
+    },
+    []
+  );
 
   /** Reconcile thumbnail fields with the server after distribute consumes and clears them. */
   const syncDraftThumbnailFromServer = useCallback(
@@ -2649,7 +2666,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: resolved?.id,
+          seriesId: resolved?.id ?? null,
         },
       };
     } else if (value.targets.includes('lets_church')) {
@@ -2658,7 +2675,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: undefined,
+          seriesId: null,
         },
       };
     }
@@ -2716,7 +2733,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: resolved?.id,
+          seriesId: resolved?.id ?? null,
         },
       };
     } else if (value.targets.includes('lets_church')) {
@@ -2725,7 +2742,7 @@ export function DraftMetadataModal({
         lets_church: {
           ...value.platforms.lets_church,
           seriesTitle: null,
-          seriesId: undefined,
+          seriesId: null,
         },
       };
     }
@@ -4062,6 +4079,35 @@ export function DraftMetadataModal({
     setYoutubeImportDraftId(draftIdForImport);
     setShowYouTubeImportModal(true);
   };
+
+  const handleRetryDraftYoutubeImport = useCallback(async () => {
+    const failedJob = draftYoutubeImport;
+    const draftIdForReload = draftId ?? value?.id;
+    if (!failedJob || failedJob.status !== 'failed' || !draftIdForReload) return;
+
+    setIsYoutubeImportConfirmBusy(true);
+    try {
+      const newJobId = await retryYoutubeImportJob(failedJob);
+      // Show the restarted job right away so polling starts even if the reload below fails.
+      setDraftYoutubeImport({
+        ...failedJob,
+        id: newJobId,
+        status: 'pending',
+        progressPercent: 0,
+        errorMessage: null,
+        // A restarted job begins unqueued and unstaged, whatever the failed one had reached.
+        distributeQueued: false,
+        r2Key: null,
+        uploadJobId: null,
+      });
+      await loadDraftYoutubeImport(draftIdForReload);
+      toast.success('YouTube import restarted');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to retry YouTube import');
+    } finally {
+      setIsYoutubeImportConfirmBusy(false);
+    }
+  }, [draftId, draftYoutubeImport, loadDraftYoutubeImport, value?.id]);
 
   const handleClearYoutubeImportConfirm = useCallback(async () => {
     setIsYoutubeImportConfirmBusy(true);
@@ -6666,7 +6712,7 @@ export function DraftMetadataModal({
                             hint=""
                             onSeriesChange={(next) =>
                               updateLetsChurchFields({
-                                seriesId: next?.seriesId,
+                                seriesId: next?.seriesId ?? null,
                                 seriesTitle: next?.seriesTitle ?? '',
                               })
                             }
@@ -6691,7 +6737,7 @@ export function DraftMetadataModal({
                               ...value.platforms,
                               lets_church: {
                                 ...value.platforms.lets_church,
-                                seriesId: next?.seriesId,
+                                seriesId: next?.seriesId ?? null,
                                 seriesTitle: null,
                               },
                             },
@@ -7278,6 +7324,18 @@ export function DraftMetadataModal({
                   ) : null}
                   {!youtubeImportActive && (youtubeImportFailed || youtubeImportStaged) ? (
                     <div className="flex flex-wrap gap-2 pt-1">
+                      {youtubeImportFailed ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleRetryDraftYoutubeImport();
+                          }}
+                          disabled={uploadComplete || uploading || isYoutubeImportConfirmBusy}
+                          className="rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-60"
+                        >
+                          {isYoutubeImportConfirmBusy ? 'Retrying…' : 'Retry import'}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {

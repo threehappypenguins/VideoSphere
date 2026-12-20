@@ -6,10 +6,14 @@ export const YT_DLP_DEFAULT_REMOTE_COMPONENTS = 'ejs:github';
 
 /**
  * yt-dlp format selector for YouTube import source downloads.
- * Prefer direct HTTP progressive streams when available (fewer signed DASH fragments).
+ * Prefer H.264 (`avc1`) video first: smart-cut stream-copies the source through
+ * `h264_mp4toannexb`, which rejects AV1/VP9 (yt-dlp's default sort ranks AV1 highest).
+ * Then prefer direct HTTP progressive streams when available (fewer signed DASH fragments).
  * Otherwise fall back to `bv*+ba` with m4a/mp4a audio so the merged MP4 stays AAC.
  */
 export const YT_DLP_IMPORT_DOWNLOAD_FORMAT =
+  'bv*[vcodec^=avc1]+ba[ext=m4a]/' +
+  'bv*[vcodec^=avc1]+ba/' +
   'bv*[protocol^=http][protocol!*=dash]+ba[protocol^=http][protocol!*=dash][ext=m4a]/' +
   'bv*[protocol^=http][protocol!*=dash]+ba[protocol^=http][protocol!*=dash]/' +
   'bv*+ba[ext=m4a]/bv*+ba[acodec^=mp4a.40.]/bv*+ba[acodec^=mp4a]/bv*+ba/b';
