@@ -278,6 +278,11 @@ export interface LivestreamMetadataModalProps {
   /** Called after Facebook arm/end succeeds so the list can refresh. */
   onFacebookChanged?: () => void | Promise<void>;
   /**
+   * Called after a thumbnail upload or removal succeeds on the server. Thumbnail changes are saved
+   * immediately (not on Save), so the list should refresh even if the user cancels the modal.
+   */
+  onThumbnailChanged?: () => void | Promise<void>;
+  /**
    * Deletes the open livestream when the user confirms from the modal footer.
    * @param livestreamId - Persisted livestream identifier.
    * @returns Whether deletion succeeded.
@@ -304,6 +309,7 @@ export function LivestreamMetadataModal({
   scheduledFacebookLivestreams = [],
   onKeySlotChanged,
   onFacebookChanged,
+  onThumbnailChanged,
   onDelete,
 }: LivestreamMetadataModalProps) {
   const router = useRouter();
@@ -1201,6 +1207,9 @@ export function LivestreamMetadataModal({
       const payload = (await completeRes.json()) as ApiResponse<
         Livestream & { thumbnailPreviewUrl?: string }
       >;
+      // The thumbnail is already persisted (and synced to YouTube when scheduled), so refresh the
+      // list now rather than waiting for Save, which the user may skip by cancelling.
+      void onThumbnailChanged?.();
       const latest = latestValueRef.current ?? value;
       if (!latest || isCancelled()) return;
       const updated = payload.data;
@@ -1244,6 +1253,7 @@ export function LivestreamMetadataModal({
         const err = (await response.json().catch(() => null)) as { message?: string } | null;
         throw new Error(err?.message ?? 'Failed to remove thumbnail');
       }
+      void onThumbnailChanged?.();
       const latest = latestValueRef.current ?? value;
       if (!latest) return;
       onChange({
@@ -2175,7 +2185,7 @@ export function LivestreamMetadataModal({
               ) : null}
             </section>
 
-            {scheduleError ? (
+            {scheduleError && !isMinSmViewport ? (
               <div className="pb-2">
                 <LivestreamScheduleInlineError message={scheduleError} />
               </div>
@@ -2248,8 +2258,8 @@ export function LivestreamMetadataModal({
           </div>
         ) : null}
 
-        {scheduleError ? (
-          <div className="hidden px-6 pb-2 sm:block">
+        {scheduleError && isMinSmViewport ? (
+          <div className="px-6 pb-2">
             <LivestreamScheduleInlineError message={scheduleError} />
           </div>
         ) : null}

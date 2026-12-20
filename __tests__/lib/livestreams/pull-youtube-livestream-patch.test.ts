@@ -85,7 +85,13 @@ describe('buildLivestreamPatchFromYouTubeMetadata', () => {
       tags: ['a'],
       visibility: 'private',
       scheduledStartTime: '2026-07-01T18:00:00.000Z',
-      platforms: { youtube: { categoryId: '22', madeForKids: false } },
+      platforms: {
+        youtube: {
+          categoryId: '22',
+          madeForKids: false,
+          thumbnailUrl: 'https://i.ytimg.com/vi/abc/hqdefault.jpg',
+        },
+      },
       youtubeLifecycleStatus: 'ready',
     });
 
@@ -102,5 +108,56 @@ describe('buildLivestreamPatchFromYouTubeMetadata', () => {
         thumbnailUrl: 'https://i.ytimg.com/vi/abc/hqdefault.jpg',
       })
     ).toBeNull();
+  });
+
+  it('stores the YouTube thumbnail URL when none is saved locally', () => {
+    const livestream = makeLivestream({
+      title: 'Same title',
+      description: 'Same description',
+      tags: [],
+      visibility: 'private',
+      scheduledStartTime: '2026-07-01T18:00:00.000Z',
+      youtubeLifecycleStatus: 'ready',
+    });
+    const signedUrl = 'https://i9.ytimg.com/vi/abc/maxresdefault.jpg?sqp=AAA&rs=BBB';
+
+    const patch = buildLivestreamPatchFromYouTubeMetadata(livestream, {
+      title: 'Same title',
+      description: 'Same description',
+      tags: [],
+      privacyStatus: 'private',
+      scheduledStartTime: '2026-07-01T18:00:00.000Z',
+      lifeCycleStatus: 'ready',
+      thumbnailUrl: signedUrl,
+    });
+
+    expect(patch).toEqual({ platformsPatch: { youtube: { thumbnailUrl: signedUrl } } });
+  });
+
+  it('updates the stored thumbnail URL when YouTube returns a new one', () => {
+    const livestream = makeLivestream({
+      title: 'Same title',
+      description: 'Same description',
+      tags: [],
+      visibility: 'private',
+      scheduledStartTime: '2026-07-01T18:00:00.000Z',
+      youtubeLifecycleStatus: 'ready',
+      platforms: {
+        youtube: { thumbnailUrl: 'https://i9.ytimg.com/vi/abc/maxresdefault.jpg?sqp=OLD' },
+      },
+    });
+    const nextUrl = 'https://i9.ytimg.com/vi/abc/maxresdefault.jpg?sqp=NEW';
+
+    const patch = buildLivestreamPatchFromYouTubeMetadata(livestream, {
+      title: 'Same title',
+      description: 'Same description',
+      tags: [],
+      privacyStatus: 'private',
+      scheduledStartTime: '2026-07-01T18:00:00.000Z',
+      lifeCycleStatus: 'ready',
+      thumbnailUrl: nextUrl,
+    });
+
+    expect(patch?.platformsPatch).toEqual({ youtube: { thumbnailUrl: nextUrl } });
   });
 });

@@ -103,6 +103,14 @@ export function buildLivestreamPatchFromYouTubeMetadata(
     hasChanges = true;
   }
 
+  // Store YouTube's own thumbnail URL (including the auto-generated default tile for broadcasts
+  // without a custom thumbnail). Unsigned `i.ytimg.com/vi/<id>/…` URLs 404 for those broadcasts.
+  const nextThumbnailUrl = metadata.thumbnailUrl?.trim();
+  if (nextThumbnailUrl && nextThumbnailUrl !== (currentYoutube.thumbnailUrl?.trim() ?? '')) {
+    youtubePatch.thumbnailUrl = nextThumbnailUrl;
+    hasChanges = true;
+  }
+
   if (Object.keys(youtubePatch).length > 0) {
     patch.platformsPatch = { youtube: youtubePatch };
   }
