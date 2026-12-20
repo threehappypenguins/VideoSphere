@@ -11,15 +11,15 @@ describe('draft-series', () => {
   it('platformUsesSharedSeries treats null and undefined as shared', () => {
     expect(platformUsesSharedSeries('youtube', {})).toBe(true);
     expect(platformUsesSharedSeries('youtube', { youtube: { playlistTitles: null } })).toBe(true);
-    expect(
-      platformUsesSharedSeries('youtube', { youtube: { playlistTitles: ['Advent'] } })
-    ).toBe(false);
+    expect(platformUsesSharedSeries('youtube', { youtube: { playlistTitles: ['Advent'] } })).toBe(
+      false
+    );
     expect(platformUsesSharedSeries('sermon_audio', { sermon_audio: { subtitle: null } })).toBe(
       true
     );
-    expect(
-      platformUsesSharedSeries('sermon_audio', { sermon_audio: { subtitle: 'Advent' } })
-    ).toBe(false);
+    expect(platformUsesSharedSeries('sermon_audio', { sermon_audio: { subtitle: 'Advent' } })).toBe(
+      false
+    );
     expect(platformUsesSharedSeries('lets_church', { lets_church: { seriesTitle: null } })).toBe(
       true
     );

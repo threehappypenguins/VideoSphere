@@ -101,9 +101,7 @@ export async function POST(req: NextRequest) {
       for (const row of payload.channels) {
         if (!row || typeof row !== 'object') continue;
         const id =
-          typeof (row as { id?: unknown }).id === 'string'
-            ? (row as { id: string }).id.trim()
-            : '';
+          typeof (row as { id?: unknown }).id === 'string' ? (row as { id: string }).id.trim() : '';
         const name =
           typeof (row as { name?: unknown }).name === 'string'
             ? (row as { name: string }).name.trim()

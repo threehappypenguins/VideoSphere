@@ -69,9 +69,7 @@ export async function GET(req: NextRequest) {
       for (const row of payload.speakers) {
         if (!row || typeof row !== 'object') continue;
         const id =
-          typeof (row as { id?: unknown }).id === 'string'
-            ? (row as { id: string }).id.trim()
-            : '';
+          typeof (row as { id?: unknown }).id === 'string' ? (row as { id: string }).id.trim() : '';
         const name =
           typeof (row as { name?: unknown }).name === 'string'
             ? (row as { name: string }).name.trim()
@@ -90,9 +88,7 @@ export async function GET(req: NextRequest) {
 
     const q = req.nextUrl.searchParams.get('q')?.trim().toLowerCase() ?? '';
     const filtered = q
-      ? speakers.filter(
-          (s) => s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q)
-        )
+      ? speakers.filter((s) => s.name.toLowerCase().includes(q) || s.slug.toLowerCase().includes(q))
       : speakers;
 
     const res: ApiResponse<LetsChurchSpeakerOption[]> = { data: filtered };

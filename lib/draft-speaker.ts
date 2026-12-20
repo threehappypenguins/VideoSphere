@@ -45,7 +45,9 @@ export function isDraftSpeakerPlatform(
  * @param fields - Platform fields that may include `speakerName`.
  * @returns `true` when `speakerName` is omitted or cleared with `null`.
  */
-export function platformUsesSharedSpeaker(fields: { speakerName?: string | null } | undefined): boolean {
+export function platformUsesSharedSpeaker(
+  fields: { speakerName?: string | null } | undefined
+): boolean {
   const name = fields?.speakerName;
   return name === undefined || name === null;
 }

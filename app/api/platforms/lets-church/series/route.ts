@@ -55,9 +55,7 @@ export async function GET(req: NextRequest) {
       for (const row of payload.series) {
         if (!row || typeof row !== 'object') continue;
         const id =
-          typeof (row as { id?: unknown }).id === 'string'
-            ? (row as { id: string }).id.trim()
-            : '';
+          typeof (row as { id?: unknown }).id === 'string' ? (row as { id: string }).id.trim() : '';
         const title =
           typeof (row as { title?: unknown }).title === 'string'
             ? (row as { title: string }).title.trim()
@@ -184,7 +182,7 @@ export async function POST(req: NextRequest) {
       visibility:
         typeof (row as { visibility?: unknown }).visibility === 'string'
           ? (row as { visibility: string }).visibility
-          : visibility ?? 'PUBLIC',
+          : (visibility ?? 'PUBLIC'),
       uploadCount:
         typeof (row as { uploadCount?: unknown }).uploadCount === 'number'
           ? (row as { uploadCount: number }).uploadCount

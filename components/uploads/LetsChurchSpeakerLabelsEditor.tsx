@@ -60,8 +60,7 @@ export function LetsChurchSpeakerLabelsEditor({
         throw new Error(labelsPayload.message || 'Failed to load speaker labels');
       }
 
-      const nextChannelId =
-        labelsPayload.data?.channelId?.trim() || channelId?.trim() || undefined;
+      const nextChannelId = labelsPayload.data?.channelId?.trim() || channelId?.trim() || undefined;
 
       const speakersUrl = nextChannelId
         ? `/api/platforms/lets-church/speakers?channelId=${encodeURIComponent(nextChannelId)}`
@@ -74,9 +73,7 @@ export function LetsChurchSpeakerLabelsEditor({
         throw new Error(speakersPayload.message || 'Failed to load speakers');
       }
 
-      const nextLabels = Array.isArray(labelsPayload.data?.labels)
-        ? labelsPayload.data.labels
-        : [];
+      const nextLabels = Array.isArray(labelsPayload.data?.labels) ? labelsPayload.data.labels : [];
       const ready = labelsPayload.data?.transcriptReady === true;
       setTranscriptReady(ready);
       setLabels(nextLabels);

@@ -414,9 +414,7 @@ function platformUsesSharedThumbnail(fields: PerPlatformOverrides | undefined): 
   return key === undefined || key === null;
 }
 
-function platformUsesSharedDate(
-  fields: { dateOverride?: string | null } | undefined
-): boolean {
+function platformUsesSharedDate(fields: { dateOverride?: string | null } | undefined): boolean {
   const override = fields?.dateOverride;
   return override === undefined || override === null;
 }
@@ -748,9 +746,7 @@ export function DraftMetadataModal({
   );
   if (draftId !== letsChurchPublishModeDraftId) {
     setLetsChurchPublishModeDraftId(draftId);
-    setLetsChurchPublishMode(
-      value?.platforms.lets_church?.scheduledPublishAt ? 'schedule' : 'now'
-    );
+    setLetsChurchPublishMode(value?.platforms.lets_church?.scheduledPublishAt ? 'schedule' : 'now');
   }
   const supportedTimeZones = useMemo(() => getSupportedTimeZones(), []);
   const [youtubeLanguages, setYoutubeLanguages] = useState<Array<{ id: string; name: string }>>([]);
@@ -1737,8 +1733,7 @@ export function DraftMetadataModal({
   useEffect(() => {
     if (!value) return;
     const needsDateDefault =
-      value.targets.includes('sermon_audio') ||
-      value.targets.some(isBackupTarget);
+      value.targets.includes('sermon_audio') || value.targets.some(isBackupTarget);
     if (!needsDateDefault) return;
     if ((value.recordedDate ?? '').trim() !== '') return;
     const hasOverride = DRAFT_DATE_OVERRIDE_PLATFORM_ORDER.some((platform) => {
@@ -2289,14 +2284,10 @@ export function DraftMetadataModal({
     try {
       const response = await fetch('/api/platforms/lets-church/speakers', { cache: 'no-store' });
       if (!response.ok) return null;
-      const payload = (await response.json()) as ApiResponse<
-        Array<{ id: string; name: string }>
-      >;
+      const payload = (await response.json()) as ApiResponse<Array<{ id: string; name: string }>>;
       const speakers = Array.isArray(payload.data) ? payload.data : [];
       const needle = trimmed.toLowerCase();
-      return (
-        speakers.find((speaker) => speaker.name.trim().toLowerCase() === needle) ?? null
-      );
+      return speakers.find((speaker) => speaker.name.trim().toLowerCase() === needle) ?? null;
     } catch {
       return null;
     }
@@ -2412,9 +2403,7 @@ export function DraftMetadataModal({
     try {
       const response = await fetch('/api/platforms/lets-church/series', { cache: 'no-store' });
       if (!response.ok) return null;
-      const payload = (await response.json()) as ApiResponse<
-        Array<{ id: string; title: string }>
-      >;
+      const payload = (await response.json()) as ApiResponse<Array<{ id: string; title: string }>>;
       const rows = Array.isArray(payload.data) ? payload.data : [];
       const needle = trimmed.toLowerCase();
       return rows.find((row) => row.title.trim().toLowerCase() === needle) ?? null;
@@ -2902,8 +2891,7 @@ export function DraftMetadataModal({
         if (key === undefined || key === null) continue;
         nextThumbKey = key === '' ? undefined : key;
         const type = fields.thumbnailContentTypeOverride;
-        nextThumbType =
-          type === undefined || type === null || type === '' ? undefined : type;
+        nextThumbType = type === undefined || type === null || type === '' ? undefined : type;
         nextThumbPreview = fields.thumbnailPreviewUrlOverride;
         break;
       }
@@ -5407,7 +5395,7 @@ export function DraftMetadataModal({
         {letsChurchPublishMode === 'now' ? (
           <p className="text-xs text-muted-foreground">
             Published date uses the shared date above the title
-            {showPerPlatformDate ? ' (or the Let\'s Church date when set per platform)' : ''}.
+            {showPerPlatformDate ? " (or the Let's Church date when set per platform)" : ''}.
           </p>
         ) : (
           <div>
@@ -5616,8 +5604,7 @@ export function DraftMetadataModal({
                                 errorMessage={platform.errorMessage}
                                 onRetry={() => retrySermonAudioPublish(item.uploadJobId)}
                                 retryBusy={
-                                  retryingUploadKey ===
-                                  `${item.uploadJobId}:sermon_audio:publish`
+                                  retryingUploadKey === `${item.uploadJobId}:sermon_audio:publish`
                                 }
                                 disabled={retryingUploadKey !== null}
                               />
@@ -6188,9 +6175,7 @@ export function DraftMetadataModal({
                           <SermonAudioShortTitleField
                             className="mt-3"
                             value={sermonAudioFields?.displayTitle ?? ''}
-                            onChange={(next) =>
-                              updateSermonAudioFields({ displayTitle: next })
-                            }
+                            onChange={(next) => updateSermonAudioFields({ displayTitle: next })}
                             fieldBorderClassName={fieldBorderClass('sermon_audio.displayTitle')}
                           />
                         ) : null}
@@ -6629,9 +6614,7 @@ export function DraftMetadataModal({
                           <YouTubePlaylistCombobox
                             id="edit-series-youtube"
                             playlistId={youtubePlaylistId}
-                            playlistTitle={
-                              youtubePlaylistTitle || value.seriesName || undefined
-                            }
+                            playlistTitle={youtubePlaylistTitle || value.seriesName || undefined}
                             hint=""
                             onPlaylistChange={(next) => {
                               updateYouTubeFields({
@@ -6654,9 +6637,7 @@ export function DraftMetadataModal({
                           </label>
                           <SermonAudioSeriesCombobox
                             id="edit-series-sermon_audio"
-                            seriesTitle={
-                              sermonAudioFields?.subtitle ?? value.seriesName ?? ''
-                            }
+                            seriesTitle={sermonAudioFields?.subtitle ?? value.seriesName ?? ''}
                             seriesID={sermonAudioFields?.seriesID ?? undefined}
                             hint=""
                             onSeriesChange={(next) => {
@@ -6680,9 +6661,7 @@ export function DraftMetadataModal({
                           </label>
                           <LetsChurchSeriesCombobox
                             id="edit-series-lets_church"
-                            seriesTitle={
-                              letsChurchFields?.seriesTitle ?? value.seriesName ?? ''
-                            }
+                            seriesTitle={letsChurchFields?.seriesTitle ?? value.seriesName ?? ''}
                             seriesId={letsChurchFields?.seriesId ?? undefined}
                             hint=""
                             onSeriesChange={(next) =>

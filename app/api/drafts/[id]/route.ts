@@ -335,11 +335,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
-  if (
-    speakerName !== undefined &&
-    speakerName !== null &&
-    typeof speakerName !== 'string'
-  ) {
+  if (speakerName !== undefined && speakerName !== null && typeof speakerName !== 'string') {
     const errRes: ApiError = {
       error: 'Bad Request',
       message: 'speakerName must be a string, null, or omitted',
@@ -348,11 +344,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json(errRes, { status: 400 });
   }
 
-  if (
-    seriesName !== undefined &&
-    seriesName !== null &&
-    typeof seriesName !== 'string'
-  ) {
+  if (seriesName !== undefined && seriesName !== null && typeof seriesName !== 'string') {
     const errRes: ApiError = {
       error: 'Bad Request',
       message: 'seriesName must be a string, null, or omitted',

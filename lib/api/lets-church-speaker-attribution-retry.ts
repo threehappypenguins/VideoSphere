@@ -104,8 +104,7 @@ export async function startLetsChurchSpeakerAttributionRetry(input: {
     return { ok: false, status: 400, message: "Let's Church is not connected" };
   }
 
-  const channelId =
-    platformUpload.letsChurchChannelId?.trim() || account.platformUserId.trim();
+  const channelId = platformUpload.letsChurchChannelId?.trim() || account.platformUserId.trim();
   if (!channelId) {
     return {
       ok: false,

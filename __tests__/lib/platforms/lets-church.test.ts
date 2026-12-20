@@ -100,7 +100,9 @@ describe('uploadToLetsChurch', () => {
           headers: { ETag: '"etag-1"' },
         })
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ upload: { id: 'upload-1' } }), { status: 200 }));
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ upload: { id: 'upload-1' } }), { status: 200 })
+      );
 
     const result = await uploadToLetsChurch({
       videoStream: makeVideoStream(3),
@@ -249,16 +251,14 @@ describe('pollLetsChurchTranscriptReady', () => {
     const fetchMock = vi.mocked(global.fetch);
     fetchMock
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ upload: { status: 'ready', transcriptReady: false } }),
-          { status: 200 }
-        )
+        new Response(JSON.stringify({ upload: { status: 'ready', transcriptReady: false } }), {
+          status: 200,
+        })
       )
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ upload: { status: 'ready', transcriptReady: true } }),
-          { status: 200 }
-        )
+        new Response(JSON.stringify({ upload: { status: 'ready', transcriptReady: true } }), {
+          status: 200,
+        })
       );
 
     const promise = pollLetsChurchTranscriptReady({
@@ -291,10 +291,9 @@ describe('attributeLetsChurchSpeakersAfterTranscript', () => {
     fetchMock
       // poll upload
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ upload: { status: 'ready', transcriptReady: true } }),
-          { status: 200 }
-        )
+        new Response(JSON.stringify({ upload: { status: 'ready', transcriptReady: true } }), {
+          status: 200,
+        })
       )
       // GET speaker-labels
       .mockResolvedValueOnce(

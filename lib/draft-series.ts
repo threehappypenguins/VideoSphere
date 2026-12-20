@@ -163,9 +163,7 @@ export function resolveDraftSeriesNameForStorage(input: ResolveDraftSeriesInput)
  * @param platforms - Selected series platforms.
  * @returns Helper copy covering optional status and create timing, or `''` when none.
  */
-export function buildDraftSeriesFieldHelperText(
-  platforms: readonly DraftSeriesPlatform[]
-): string {
+export function buildDraftSeriesFieldHelperText(platforms: readonly DraftSeriesPlatform[]): string {
   const hasYt = platforms.includes('youtube');
   const hasSa = platforms.includes('sermon_audio');
   const hasLc = platforms.includes('lets_church');

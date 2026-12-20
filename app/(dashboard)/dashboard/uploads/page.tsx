@@ -364,12 +364,8 @@ export default function UploadsPage() {
             recordedDate: editingDraft.recordedDate?.trim()
               ? editingDraft.recordedDate.trim()
               : null,
-            speakerName: editingDraft.speakerName?.trim()
-              ? editingDraft.speakerName.trim()
-              : null,
-            seriesName: editingDraft.seriesName?.trim()
-              ? editingDraft.seriesName.trim()
-              : null,
+            speakerName: editingDraft.speakerName?.trim() ? editingDraft.speakerName.trim() : null,
+            seriesName: editingDraft.seriesName?.trim() ? editingDraft.seriesName.trim() : null,
             labels: editingDraft.labels,
             visibility: editingDraft.visibility,
             targets: editingDraft.targets,
@@ -430,9 +426,7 @@ export default function UploadsPage() {
             speakerName: creatingDraft.speakerName?.trim()
               ? creatingDraft.speakerName.trim()
               : null,
-            seriesName: creatingDraft.seriesName?.trim()
-              ? creatingDraft.seriesName.trim()
-              : null,
+            seriesName: creatingDraft.seriesName?.trim() ? creatingDraft.seriesName.trim() : null,
             labels: creatingDraft.labels,
             visibility: creatingDraft.visibility,
             targets: creatingDraft.targets,

@@ -102,7 +102,9 @@ export function LetsChurchSeriesCombobox({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title }),
       });
-      const payload = (await response.json().catch(() => ({}))) as ApiResponse<LetsChurchSeriesOption> & {
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as ApiResponse<LetsChurchSeriesOption> & {
         message?: string;
       };
       if (!response.ok || !payload.data) {
