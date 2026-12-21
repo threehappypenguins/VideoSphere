@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const markCompletedMock = vi.hoisted(() => vi.fn());
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const cleanupDraftMock = vi.hoisted(() => vi.fn());
 
 /**
  * Shared mutable navigation state. router.push() updates it synchronously and
@@ -14,8 +15,11 @@ const mockNav = vi.hoisted(() => ({
   pathname: '/dashboard',
   searchParams: new URLSearchParams(),
   pathnameSetters: new Set<React.Dispatch<React.SetStateAction<string>>>(),
+  /** Every pathname navigated to, in order. */
+  history: [] as string[],
   navigate(url: string) {
     const parsed = new URL(url, 'http://localhost');
+    this.history.push(parsed.pathname);
     this.pathname = parsed.pathname;
     this.searchParams = parsed.searchParams;
     this.pathnameSetters.forEach((fn) => fn(parsed.pathname));
@@ -52,7 +56,7 @@ vi.mock('@/components/onboarding/OnboardingContext', () => ({
   useOnboardingContext: () => ({
     onboardingDraftId: null,
     setOnboardingDraftId: vi.fn(),
-    cleanupOnboardingDraft: vi.fn().mockResolvedValue(undefined),
+    cleanupOnboardingDraft: cleanupDraftMock,
   }),
 }));
 
@@ -136,6 +140,8 @@ describe('OnboardingTour', () => {
     mockNav.pathname = '/dashboard';
     mockNav.searchParams = new URLSearchParams();
     mockNav.pathnameSetters.clear();
+    mockNav.history = [];
+    cleanupDraftMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -239,6 +245,79 @@ describe('OnboardingTour', () => {
     await waitFor(() => {
       expect(markCompletedMock).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('does not navigate to livestreams when the tour is skipped during draft cleanup', async () => {
+    // Both the draft-step exit and the completion path call cleanup; keep every resolver.
+    const cleanupResolvers: Array<() => void> = [];
+    cleanupDraftMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          cleanupResolvers.push(resolve);
+        })
+    );
+    markCompletedMock.mockResolvedValue(true);
+
+    render(<OnboardingTour />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+    });
+
+    // Advance to draft-save (index 8), then leave it while the cleanup request is pending.
+    for (let i = 0; i < 8; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    expect(cleanupDraftMock).toHaveBeenCalledTimes(1);
+
+    // Skipping before the cleanup request settles completes the tour.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Tour' }));
+    await waitFor(() => {
+      expect(markCompletedMock).toHaveBeenCalledTimes(1);
+    });
+
+    await waitFor(() => {
+      expect(cleanupDraftMock).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      cleanupResolvers.forEach((resolve) => resolve());
+    });
+
+    await waitFor(() => {
+      expect(mockNav.pathname).toBe('/dashboard');
+    });
+    expect(mockNav.history).not.toContain('/dashboard/livestreams');
+  });
+
+  it('advances from translation-nav-link when already on the translation page', async () => {
+    render(<OnboardingTour />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+    });
+
+    // Reach translation-nav-link (index 10) via the normal flow.
+    for (let i = 0; i < 9; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    }
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('9');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('10');
+
+    // Simulate being on the translation page already (no pathname change will follow).
+    act(() => {
+      mockNav.navigate('/dashboard/translation?onboardingFlow=true');
+    });
+    mockNav.history = [];
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('11');
+    });
+    expect(mockNav.history).toEqual([]);
   });
 
   it('recovers from missing target by advancing after timeout', async () => {

@@ -41,9 +41,10 @@ const WAIT_FOR_TARGET_STEP_IDS = new Set([
 ]);
 /**
  * Steps that open a new page. Going back would land on a step whose target lives
- * on the previous page (e.g. inside the draft modal), so the Back button is hidden.
+ * on the previous page (e.g. inside the draft modal, or the livestreams page's
+ * "New livestream" button while on the translation page), so Back is hidden.
  */
-const NO_BACK_STEP_IDS = new Set(['livestreams-new-button']);
+const NO_BACK_STEP_IDS = new Set(['livestreams-new-button', 'translation-overview']);
 /** Pages (besides `/dashboard`) where the tour runs when `?onboardingFlow=true` is present. */
 const ONBOARDING_FLOW_PATHS = new Set([
   '/profile/connections',
@@ -190,6 +191,11 @@ export function OnboardingTour() {
   const targetNotFoundTimeoutsRef = useRef<Record<string, number>>({});
   const hasCompletionStartedRef = useRef(false);
   const hasLeftDraftStepRef = useRef(false);
+  /**
+   * Bumped whenever the tour completes or a new draft-step exit starts. An in-flight
+   * draft-step exit that sees a changed value must not navigate to livestreams.
+   */
+  const draftStepExitAttemptRef = useRef(0);
   const pendingNavigationStepAdvanceRef = useRef<number | null>(null);
   const lastPathnameRef = useRef(pathname);
 
@@ -235,6 +241,9 @@ export function OnboardingTour() {
     }
 
     hasCompletionStartedRef.current = true;
+    // Cancel any draft-step exit still waiting on its cleanup request so it cannot
+    // navigate to livestreams after (and override) the completion redirect.
+    draftStepExitAttemptRef.current += 1;
     const wasPersisted = await markCompleted();
     if (!wasPersisted) {
       hasCompletionStartedRef.current = false;
@@ -265,6 +274,7 @@ export function OnboardingTour() {
   useEffect(() => {
     if (!run) {
       hasCompletionStartedRef.current = false;
+      draftStepExitAttemptRef.current += 1;
       targetNotFoundRetryCountsRef.current = {};
       Object.values(targetNotFoundTimeoutsRef.current).forEach((timeoutId) => {
         window.clearTimeout(timeoutId);
@@ -419,15 +429,19 @@ export function OnboardingTour() {
         ) {
           if (hasLeftDraftStepRef.current) return;
           hasLeftDraftStepRef.current = true;
+          draftStepExitAttemptRef.current += 1;
+          const exitAttempt = draftStepExitAttemptRef.current;
           const nextStep = Math.max(0, Math.min(eventIndex + 1, onboardingSteps.length - 1));
           void (async () => {
             try {
               await cleanupOnboardingDraft();
             } finally {
               hasLeftDraftStepRef.current = false;
-              pendingNavigationStepAdvanceRef.current = nextStep;
-              router.push('/dashboard/livestreams?onboardingFlow=true');
             }
+            // The tour was skipped/closed/completed while the cleanup request was pending.
+            if (exitAttempt !== draftStepExitAttemptRef.current) return;
+            pendingNavigationStepAdvanceRef.current = nextStep;
+            router.push('/dashboard/livestreams?onboardingFlow=true');
           })();
           return;
         }
@@ -438,9 +452,15 @@ export function OnboardingTour() {
           action !== ACTIONS.PREV &&
           currentStepId === 'translation-nav-link'
         ) {
+          const nextStep = Math.max(0, Math.min(eventIndex + 1, onboardingSteps.length - 1));
+          // Already on the translation page (e.g. reached via browser history): no pathname
+          // change will follow, so advance directly instead of waiting for one.
+          if (pathname === '/dashboard/translation') {
+            setStepIndex(nextStep);
+            return;
+          }
           router.push('/dashboard/translation?onboardingFlow=true');
           // Queue step advance to happen after navigation completes
-          const nextStep = Math.max(0, Math.min(eventIndex + 1, onboardingSteps.length - 1));
           pendingNavigationStepAdvanceRef.current = nextStep;
           return;
         }
@@ -476,6 +496,7 @@ export function OnboardingTour() {
       cleanupOnboardingDraft,
       clearTargetNotFoundTimer,
       hasReplayStarted,
+      pathname,
       router,
       shouldReplay,
       stepIndex,
