@@ -290,6 +290,45 @@ describe('OnboardingTour', () => {
     expect(mockNav.history).not.toContain('/dashboard/livestreams');
   });
 
+  it('still navigates to livestreams when saving completion fails during draft cleanup', async () => {
+    const cleanupResolvers: Array<() => void> = [];
+    cleanupDraftMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          cleanupResolvers.push(resolve);
+        })
+    );
+    markCompletedMock.mockResolvedValue(false);
+
+    render(<OnboardingTour />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+    });
+
+    // Advance to draft-save (index 8), then leave it while the cleanup request is pending.
+    for (let i = 0; i < 8; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    expect(cleanupDraftMock).toHaveBeenCalledTimes(1);
+
+    // Skipping fails to persist completion, so the tour is not actually finished.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Tour' }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      cleanupResolvers.forEach((resolve) => resolve());
+    });
+
+    // The pending draft-step exit must not be cancelled by the failed completion.
+    await waitFor(() => {
+      expect(mockNav.pathname).toBe('/dashboard/livestreams');
+    });
+  });
+
   it('advances from translation-nav-link when already on the translation page', async () => {
     render(<OnboardingTour />);
 

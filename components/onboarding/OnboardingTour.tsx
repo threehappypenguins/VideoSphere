@@ -241,15 +241,18 @@ export function OnboardingTour() {
     }
 
     hasCompletionStartedRef.current = true;
-    // Cancel any draft-step exit still waiting on its cleanup request so it cannot
-    // navigate to livestreams after (and override) the completion redirect.
-    draftStepExitAttemptRef.current += 1;
     const wasPersisted = await markCompleted();
     if (!wasPersisted) {
       hasCompletionStartedRef.current = false;
       toast.error('Could not save onboarding progress. Please click Finish again.');
       return;
     }
+
+    // Completion is persisted: cancel any draft-step exit still waiting on its cleanup request
+    // so it cannot navigate to livestreams after (and override) the completion redirect. This
+    // must happen only after a successful save; if saving fails the tour carries on, and a
+    // pending draft-step exit still has to move the user forward.
+    draftStepExitAttemptRef.current += 1;
 
     targetNotFoundRetryCountsRef.current = {};
     Object.values(targetNotFoundTimeoutsRef.current).forEach((timeoutId) => {
