@@ -43,6 +43,10 @@ describe('buildYtDlpBaseArgs', () => {
 });
 
 describe('YT_DLP_IMPORT_DOWNLOAD_FORMAT', () => {
+  it('prefers H.264 video first so smart-cut h264_mp4toannexb stream-copy works', () => {
+    expect(YT_DLP_IMPORT_DOWNLOAD_FORMAT.startsWith('bv*[vcodec^=avc1]+ba[ext=m4a]/')).toBe(true);
+  });
+
   it('prefers direct HTTP streams before DASH and m4a/mp4a audio', () => {
     expect(YT_DLP_IMPORT_DOWNLOAD_FORMAT).toContain('[protocol!*=dash]');
     expect(YT_DLP_IMPORT_DOWNLOAD_FORMAT).toContain('ba[ext=m4a]');

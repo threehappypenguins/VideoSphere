@@ -123,7 +123,7 @@ describe('visibilityOptionsForPrivacyUi', () => {
     ).toEqual(['public', 'unlisted', 'private']);
   });
 
-  it('shows unlisted for Let\'s Church-only and per-platform Let\'s Church privacy', () => {
+  it("shows unlisted for Let's Church-only and per-platform Let's Church privacy", () => {
     expect(
       visibilityOptionsForPrivacyUi({
         scope: 'shared',

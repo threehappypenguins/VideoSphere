@@ -117,7 +117,7 @@ describe('validateDraftForUpload', () => {
     expect(issues.map((issue) => issue.field)).toEqual([]);
   });
 
-  it('flags shared speaker field when Let\'s Church speakerId is missing in shared mode', () => {
+  it("flags shared speaker field when Let's Church speakerId is missing in shared mode", () => {
     const issues = validateDraftForUpload({
       title: 'Sermon',
       description: '',

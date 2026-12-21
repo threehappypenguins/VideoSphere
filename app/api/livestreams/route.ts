@@ -19,6 +19,7 @@ import {
 } from '@/lib/livestream-upload-metadata';
 import { persistUserYouTubePlatformDefaults } from '@/lib/platforms/youtube-user-defaults-persist';
 import { reconcileLivestreamsFromYouTubeForUser } from '@/lib/livestreams/reconcile-user-lifecycle';
+import { livestreamWithThumbnailPreview } from '@/lib/livestreams/livestream-thumbnail-preview';
 import {
   createLivestream,
   getStreamedLivestreamsPage,
@@ -289,7 +290,15 @@ export async function GET(req: NextRequest) {
 
     await reconcileLivestreamsFromYouTubeForUser(userId);
 
-    const livestreams = await listLivestreamsByUser(userId);
+    const rows = await listLivestreamsByUser(userId);
+    // Drafts keep their thumbnail in R2; attach a presigned preview so list rows can show it.
+    const livestreams = await Promise.all(
+      rows.map((row) =>
+        row.status === 'draft' && row.thumbnailR2Key
+          ? livestreamWithThumbnailPreview(row, userId, row.id)
+          : row
+      )
+    );
     const response: ApiResponse<Livestream[]> = { data: livestreams };
     return NextResponse.json(response);
   } catch (err) {

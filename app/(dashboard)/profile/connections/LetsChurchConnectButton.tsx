@@ -311,9 +311,7 @@ export function LetsChurchConnectButton({
                 <input
                   id="lets-church-label"
                   type="text"
-                  placeholder={
-                    channels.find((c) => c.id === channelId)?.name || 'Channel name'
-                  }
+                  placeholder={channels.find((c) => c.id === channelId)?.name || 'Channel name'}
                   value={connectionLabel}
                   onChange={(e) => setConnectionLabel(e.target.value)}
                   className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm"

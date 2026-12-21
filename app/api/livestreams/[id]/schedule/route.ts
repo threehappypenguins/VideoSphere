@@ -251,6 +251,17 @@ export async function POST(
     broadcastId = livestream.youtubeBroadcastId?.trim() ?? '';
     boundStreamId = livestream.youtubeBoundStreamId?.trim() ?? '';
 
+    // Resolve the stream key to a YouTube live stream before creating any broadcast, so an
+    // invalid key fails fast without leaving an orphaned broadcast on the user's channel.
+    let resolvedStreamId = boundStreamId;
+    if (!resolvedStreamId) {
+      const streamLookup = await findYouTubeLiveStreamIdByKey(accessToken, streamKey);
+      if (streamLookup.ok === false) {
+        return youtubeUpstreamErrorResponse(streamLookup.details);
+      }
+      resolvedStreamId = streamLookup.streamId;
+    }
+
     if (!broadcastId) {
       const scheduled = await scheduleYouTubeLiveBroadcast(accessToken, {
         title: livestream.title,
@@ -267,23 +278,17 @@ export async function POST(
     }
 
     if (!boundStreamId) {
-      const streamLookup = await findYouTubeLiveStreamIdByKey(accessToken, streamKey);
-      if (streamLookup.ok === false) {
-        await persistScheduleProgress(livestreamId, { youtubeBroadcastId: broadcastId });
-        return youtubeUpstreamErrorResponse(streamLookup.details);
-      }
-
       const bindResult = await bindYouTubeBroadcastToStream(
         accessToken,
         broadcastId,
-        streamLookup.streamId
+        resolvedStreamId
       );
       if (bindResult.ok === false) {
         await persistScheduleProgress(livestreamId, { youtubeBroadcastId: broadcastId });
         return youtubeUpstreamErrorResponse(bindResult.details);
       }
 
-      boundStreamId = streamLookup.streamId;
+      boundStreamId = resolvedStreamId;
       await persistScheduleProgress(livestreamId, {
         youtubeBroadcastId: broadcastId,
         youtubeBoundStreamId: boundStreamId,

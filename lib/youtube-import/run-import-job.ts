@@ -94,12 +94,69 @@ export function parseYtDlpDownloadProgressLine(chunk: string): YtDlpDownloadProg
     return null;
   }
 
+  // Fragmented (DASH) downloads print an estimated size that keeps growing and an initial
+  // `100%` for the tiny init segment. Use the fragment ratio and ignore the size estimate so
+  // the tracker neither splits the stream nor marks it complete early.
+  const fragMatch = /\(frag\s+(\d+)\/(\d+)\)/.exec(chunk);
+  if (fragMatch && Number(fragMatch[2]) > 0) {
+    const fragPercent = Math.min(100, (Number(fragMatch[1]) / Number(fragMatch[2])) * 100);
+    return { percent: fragPercent, totalBytes: null };
+  }
+
   const sizeMatch =
     /\[download\][^\n]*%\s+of\s+~?\s*([\d.]+)\s*(KiB|MiB|GiB|TiB|KB|MB|GB|B)\b/i.exec(chunk);
 
   return {
     percent,
     totalBytes: sizeMatch ? parseYtDlpDownloadSizeToBytes(sizeMatch[1], sizeMatch[2]) : null,
+  };
+}
+
+/** Longest unterminated line kept in memory before it is handed on as-is. */
+const LINE_BUFFER_MAX_PENDING_CHARS = 64 * 1024;
+
+/**
+ * Line-buffered view over a process output pipe.
+ * @property push - Adds a raw pipe chunk; complete lines are forwarded, a trailing partial line is held back.
+ * @property flush - Forwards any held-back partial line (call when the process ends).
+ */
+export interface LineBuffer {
+  push: (chunk: string) => void;
+  flush: () => void;
+}
+
+/**
+ * Re-aligns arbitrary pipe chunks to line boundaries. Child-process `data` events can end in the
+ * middle of a line, which would split markers such as `(frag a/b)` or `Destination:` in two.
+ * Use one buffer per pipe (stdout and stderr interleave, so they must not share a buffer).
+ * @param onText - Receives text made of whole lines (each ending with its line terminator).
+ * @returns Buffer with `push` for incoming chunks and `flush` for the end of the stream.
+ */
+export function createLineBuffer(onText: (text: string) => void): LineBuffer {
+  let pending = '';
+
+  return {
+    push(chunk: string) {
+      pending += chunk;
+      const lastBreak = Math.max(pending.lastIndexOf('\n'), pending.lastIndexOf('\r'));
+      if (lastBreak >= 0) {
+        const complete = pending.slice(0, lastBreak + 1);
+        pending = pending.slice(lastBreak + 1);
+        onText(complete);
+      }
+      if (pending.length > LINE_BUFFER_MAX_PENDING_CHARS) {
+        const overflow = pending;
+        pending = '';
+        onText(overflow);
+      }
+    },
+    flush() {
+      if (pending) {
+        const rest = pending;
+        pending = '';
+        onText(rest);
+      }
+    },
   };
 }
 
@@ -117,30 +174,69 @@ interface TrackedDownloadStream {
 export class YtDlpMultiStreamDownloadProgressTracker {
   private streams: TrackedDownloadStream[] = [];
   private currentStreamIndex = -1;
+  /** Number of streams yt-dlp announced it will download (1 until announced). */
+  private expectedStreams = 1;
+  /**
+   * True once yt-dlp has printed a `[download] Destination:` line. From then on streams are
+   * delimited by those lines only: a stream's closing `100%` line (printed after its last
+   * `frag n/n` line) must update that stream instead of starting a new one.
+   */
+  private sawDestination = false;
 
   /**
-   * Incorporates one yt-dlp stdout/stderr chunk.
+   * Incorporates one yt-dlp stdout/stderr chunk (one or more lines).
    * @param chunk - stdout/stderr fragment from yt-dlp.
    * @returns Combined download percent across all streams, or `null` when no progress line is present.
    */
   update(chunk: string): number | null {
-    const parsed = parseYtDlpDownloadProgressLine(chunk);
-    if (!parsed) {
-      return null;
+    // yt-dlp announces the formats up front (e.g. `Downloading 1 format(s): 137+140`), so the
+    // video+audio split is known before the first audio byte arrives.
+    const formatsMatch = /Downloading\s+\d+\s+format\(s\):\s*(\S+)/.exec(chunk);
+    if (formatsMatch) {
+      this.expectedStreams = Math.max(1, formatsMatch[1].split('+').length);
     }
 
-    this.ensureCurrentStream(parsed.percent, parsed.totalBytes);
+    let overallPercent: number | null = null;
 
-    const stream = this.streams[this.currentStreamIndex];
-    if (parsed.totalBytes != null) {
-      stream.totalBytes = parsed.totalBytes;
-    }
-    stream.lastPercent = parsed.percent;
-    if (parsed.percent >= 100) {
-      stream.completed = true;
+    for (const line of chunk.split(/\r?\n/)) {
+      if (/\[download\]\s+Destination:/.test(line)) {
+        this.beginDestinationStream();
+        continue;
+      }
+
+      const parsed = parseYtDlpDownloadProgressLine(line);
+      if (!parsed) {
+        continue;
+      }
+
+      if (this.sawDestination) {
+        if (this.currentStreamIndex < 0) {
+          this.startNewStream(parsed.percent, parsed.totalBytes);
+        }
+      } else {
+        this.ensureCurrentStream(parsed.percent, parsed.totalBytes);
+      }
+
+      const stream = this.streams[this.currentStreamIndex];
+      if (parsed.totalBytes != null) {
+        stream.totalBytes = parsed.totalBytes;
+      }
+      stream.lastPercent = parsed.percent;
+      if (parsed.percent >= 100) {
+        stream.completed = true;
+      }
+
+      overallPercent = this.computeOverallPercent();
     }
 
-    return this.computeOverallPercent();
+    return overallPercent;
+  }
+
+  /** Closes the current stream (if any) and starts the one announced by a `Destination:` line. */
+  private beginDestinationStream(): void {
+    this.sawDestination = true;
+    this.completeCurrentStream();
+    this.startNewStream(0, null);
   }
 
   private ensureCurrentStream(percent: number, totalBytes: number | null): void {
@@ -189,9 +285,11 @@ export class YtDlpMultiStreamDownloadProgressTracker {
   }
 
   private computeOverallPercent(): number {
-    const allSizesKnown = this.streams.every(
-      (stream) => stream.totalBytes != null && stream.totalBytes > 0
-    );
+    // Byte weighting is only valid once every announced stream has been seen; otherwise a
+    // finished first stream would read as 100% before the next one starts.
+    const allSizesKnown =
+      this.streams.length >= this.expectedStreams &&
+      this.streams.every((stream) => stream.totalBytes != null && stream.totalBytes > 0);
 
     if (allSizesKnown) {
       let downloadedBytes = 0;
@@ -211,7 +309,7 @@ export class YtDlpMultiStreamDownloadProgressTracker {
       return totalBytes > 0 ? (downloadedBytes / totalBytes) * 100 : 0;
     }
 
-    const streamWeight = 100 / this.streams.length;
+    const streamWeight = 100 / Math.max(this.streams.length, this.expectedStreams);
     let combinedPercent = 0;
 
     for (const [index, stream] of this.streams.entries()) {
@@ -428,6 +526,10 @@ async function downloadYoutubeSource(
     void updateYoutubeImportJobStatus(jobId, { progressPercent: overallPercent });
   };
 
+  // Pipe chunks are not line-aligned; buffer each pipe so markers are never split across chunks.
+  const stdoutLines = createLineBuffer(handleDownloadProgressChunk);
+  const stderrLines = createLineBuffer(handleDownloadProgressChunk);
+
   await runSpawnCollecting(
     'yt-dlp',
     [
@@ -455,11 +557,13 @@ async function downloadYoutubeSource(
     ],
     'yt-dlp source download',
     {
-      onStderrChunk: handleDownloadProgressChunk,
-      onStdoutChunk: handleDownloadProgressChunk,
+      onStderrChunk: stderrLines.push,
+      onStdoutChunk: stdoutLines.push,
       isCancelled: () => isImportJobCancelled(jobId),
     }
   );
+  stdoutLines.flush();
+  stderrLines.flush();
 
   return readDownloadMetadata(workDir, jobId);
 }

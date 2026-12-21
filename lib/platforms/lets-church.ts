@@ -318,8 +318,7 @@ async function putMultipartParts(
     }
 
     if (pendingBytes.value > 0 || etags.length === 0) {
-      const remainder =
-        pendingBytes.value > 0 ? concatUint8Chunks(pending) : new Uint8Array(0);
+      const remainder = pendingBytes.value > 0 ? concatUint8Chunks(pending) : new Uint8Array(0);
       pending.length = 0;
       pendingBytes.value = 0;
       await flushPart(remainder);
@@ -384,10 +383,7 @@ async function uploadThumbnailBeforeComplete(input: {
     await opened.stream.cancel().catch(() => undefined);
   };
 
-  const mimeType =
-    input.thumbnailContentType?.trim() ||
-    opened.contentType?.trim() ||
-    'image/jpeg';
+  const mimeType = input.thumbnailContentType?.trim() || opened.contentType?.trim() || 'image/jpeg';
   if (mimeType !== 'image/jpeg' && mimeType !== 'image/png' && mimeType !== 'image/webp') {
     await cancelOpenedStream();
     throw toPlatformUploadError(
@@ -828,9 +824,10 @@ export async function getLetsChurchSpeakerLabels(input: {
   if (Array.isArray(payload.labels)) {
     for (const row of payload.labels) {
       if (!row || typeof row !== 'object') continue;
-      const label = typeof (row as { label?: unknown }).label === 'string'
-        ? (row as { label: string }).label.trim()
-        : '';
+      const label =
+        typeof (row as { label?: unknown }).label === 'string'
+          ? (row as { label: string }).label.trim()
+          : '';
       if (!label) continue;
       const speakerRaw = (row as { speaker?: unknown }).speaker;
       let speaker: SpeakerLabelRow['speaker'] = null;

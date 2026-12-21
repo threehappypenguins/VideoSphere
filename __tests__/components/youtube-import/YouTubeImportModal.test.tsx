@@ -627,4 +627,128 @@ describe('YouTubeImportModal', () => {
       expect(screen.getByText('Pick a past livestream')).toBeInTheDocument();
     });
   });
+
+  describe('retrying a failed import', () => {
+    const failedJob = () =>
+      makeImportJob({
+        id: 'failed-job-1',
+        status: 'failed',
+        errorMessage: 'boom',
+        progressPercent: 70,
+      });
+
+    /** Lets already-resolved promise chains run without letting React flush (a macrotask). */
+    const drainMicrotasks = async () => {
+      for (let i = 0; i < 30; i += 1) {
+        await Promise.resolve();
+      }
+    };
+
+    it('restarts with the failed job parameters and shows the new job', async () => {
+      const user = userEvent.setup({ delay: null });
+      const fetchMock = installFetchMock({
+        active: () => new Response(JSON.stringify({ job: failedJob() }), { status: 200 }),
+        job: (url) =>
+          new Response(
+            JSON.stringify({
+              data: url.includes('new-job-2')
+                ? makeImportJob({ id: 'new-job-2', status: 'downloading', progressPercent: 5 })
+                : failedJob(),
+            }),
+            { status: 200 }
+          ),
+        start: () => new Response(JSON.stringify({ jobId: 'new-job-2' }), { status: 201 }),
+      });
+
+      renderModal();
+      await user.click(await screen.findByRole('button', { name: /retry import/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('5%')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('boom')).not.toBeInTheDocument();
+
+      const startCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).endsWith('/api/youtube-import/start')
+      );
+      expect(JSON.parse(String(startCall?.[1]?.body))).toMatchObject({
+        draftId: DRAFT_ID,
+        youtubeVideoId: VIDEO_ID,
+        startSeconds: 0,
+        endSeconds: 3600,
+      });
+    });
+
+    it('does not let a late poll of the failed job overwrite the new pending job', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ delay: null, advanceTimers: vi.advanceTimersByTimeAsync });
+
+      let releaseStart!: (response: Response) => void;
+      const startResponse = new Promise<Response>((resolve) => {
+        releaseStart = resolve;
+      });
+      const heldOldJobPolls: Array<(response: Response) => void> = [];
+      let oldJobPolls = 0;
+
+      installFetchMock({
+        active: () => new Response(JSON.stringify({ job: failedJob() }), { status: 200 }),
+        job: (url) => {
+          if (url.includes('new-job-2')) {
+            // The new job's first poll never answers, so only a stale write can be on screen.
+            return new Promise<Response>(() => {});
+          }
+          oldJobPolls += 1;
+          if (oldJobPolls === 1) {
+            return new Response(JSON.stringify({ data: failedJob() }), { status: 200 });
+          }
+          return new Promise<Response>((resolve) => {
+            heldOldJobPolls.push(resolve);
+          });
+        },
+        start: () => startResponse,
+      });
+
+      renderModal();
+      const retryButton = await screen.findByRole('button', { name: /retry import/i });
+
+      // A poll of the failed job is in flight when the user retries.
+      await vi.advanceTimersByTimeAsync(3000);
+      await user.click(retryButton);
+
+      // The retry request finishes first and queues the new pending job (not yet rendered)...
+      releaseStart(new Response(JSON.stringify({ jobId: 'new-job-2' }), { status: 201 }));
+      await drainMicrotasks();
+      // ...then the old poll lands with the failed status.
+      heldOldJobPolls.forEach((release) =>
+        release(new Response(JSON.stringify({ data: failedJob() }), { status: 200 }))
+      );
+      await drainMicrotasks();
+
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(screen.getByText('Queued')).toBeInTheDocument();
+      expect(screen.queryByText('boom')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /retry import/i })).not.toBeInTheDocument();
+    });
+
+    it('stops polling a job once it has failed', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let polls = 0;
+      installFetchMock({
+        active: () => new Response(JSON.stringify({ job: failedJob() }), { status: 200 }),
+        job: () => {
+          polls += 1;
+          return new Response(JSON.stringify({ data: failedJob() }), { status: 200 });
+        },
+      });
+
+      renderModal();
+      await screen.findByRole('button', { name: /retry import/i });
+      const pollsWhenFailureShown = polls;
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(polls).toBe(pollsWhenFailureShown);
+    });
+  });
 });

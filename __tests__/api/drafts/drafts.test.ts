@@ -178,9 +178,7 @@ describe('POST /api/drafts', () => {
       );
       const res = await POST(req);
       expect(res.status).toBe(201);
-      expect(createDraft).toHaveBeenCalledWith(
-        expect.objectContaining({ recordedDate: null })
-      );
+      expect(createDraft).toHaveBeenCalledWith(expect.objectContaining({ recordedDate: null }));
     });
 
     it('omits recordedDate, speakerName, and seriesName when not present in the POST body', async () => {
@@ -213,9 +211,7 @@ describe('POST /api/drafts', () => {
       );
       const res = await POST(req);
       expect(res.status).toBe(201);
-      expect(createDraft).toHaveBeenCalledWith(
-        expect.objectContaining({ speakerName: null })
-      );
+      expect(createDraft).toHaveBeenCalledWith(expect.objectContaining({ speakerName: null }));
     });
 
     it('forwards seriesName: null to createDraft as an explicit clear', async () => {
@@ -228,9 +224,7 @@ describe('POST /api/drafts', () => {
       );
       const res = await POST(req);
       expect(res.status).toBe(201);
-      expect(createDraft).toHaveBeenCalledWith(
-        expect.objectContaining({ seriesName: null })
-      );
+      expect(createDraft).toHaveBeenCalledWith(expect.objectContaining({ seriesName: null }));
     });
 
     it('forwards a non-empty speakerName to createDraft', async () => {

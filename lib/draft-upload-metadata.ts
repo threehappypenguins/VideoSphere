@@ -512,9 +512,7 @@ function normalizeFacebookFields(f: Record<string, unknown>): FacebookDraftField
  * @param o - Raw platform fields object.
  * @returns Object with `speakerName` when set (including explicit `''`).
  */
-function normalizeSpeakerNameOverrideFields(
-  o: Record<string, unknown>
-): { speakerName?: string } {
+function normalizeSpeakerNameOverrideFields(o: Record<string, unknown>): { speakerName?: string } {
   if (!('speakerName' in o)) return {};
   const speakerName = normalizePresentCopyOverrideString(o.speakerName);
   return speakerName !== undefined ? { speakerName } : {};
@@ -539,8 +537,7 @@ function normalizeLetsChurchFields(lc: Record<string, unknown>): LetsChurchDraft
   const licenseRaw = trimStr(lc.license);
   const license: LetsChurchLicense | undefined =
     licenseRaw && isLetsChurchLicense(licenseRaw) ? licenseRaw : undefined;
-  const commentsEnabled =
-    typeof lc.commentsEnabled === 'boolean' ? lc.commentsEnabled : undefined;
+  const commentsEnabled = typeof lc.commentsEnabled === 'boolean' ? lc.commentsEnabled : undefined;
   const downloadsEnabled =
     typeof lc.downloadsEnabled === 'boolean' ? lc.downloadsEnabled : undefined;
   const scheduledPublishAt = trimStr(lc.scheduledPublishAt);
@@ -1214,10 +1211,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     }
     if ('subtitle' in p) {
       sa.subtitle = mergeStringCopyOverridePatch(p.subtitle);
-      if (
-        (sa.subtitle === undefined || sa.subtitle === '') &&
-        !('seriesID' in p)
-      ) {
+      if ((sa.subtitle === undefined || sa.subtitle === '') && !('seriesID' in p)) {
         sa.seriesID = undefined;
       }
     }
@@ -1232,8 +1226,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     if ('displayTitle' in p) {
       const s = p.displayTitle;
       // `null` / `''` clear any stored short title; omitting the key leaves the previous value.
-      sa.displayTitle =
-        typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      sa.displayTitle = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
     if ('languageCode' in p) {
       const s = p.languageCode;
@@ -1322,8 +1315,7 @@ export function mergeDraftPlatformsPatch(base: DraftPlatforms, patch: unknown): 
     }
     if ('seriesId' in p) {
       const s = p.seriesId;
-      lc.seriesId =
-        typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
+      lc.seriesId = typeof s === 'string' && s.trim() !== '' ? s.trim() : undefined;
     }
     if ('seriesTitle' in p) {
       lc.seriesTitle = mergeStringCopyOverridePatch(p.seriesTitle);
@@ -1401,8 +1393,7 @@ function resolveDraftCopyForPlatform(
       ? platformFields.titleOverride.trim()
       : draft.title.trim();
   const description =
-    platformFields?.descriptionOverride !== undefined &&
-    platformFields.descriptionOverride !== null
+    platformFields?.descriptionOverride !== undefined && platformFields.descriptionOverride !== null
       ? platformFields.descriptionOverride.trim()
       : draft.description.trim();
   const tagSource =
@@ -1506,9 +1497,7 @@ export function buildMetadataForPlatform(
         ? yt.playlistIds.filter((id) => typeof id === 'string' && id.trim() !== '')
         : undefined;
     const overrideTitles =
-      yt?.playlistTitles !== undefined &&
-      yt.playlistTitles !== null &&
-      yt.playlistTitles.length > 0
+      yt?.playlistTitles !== undefined && yt.playlistTitles !== null && yt.playlistTitles.length > 0
         ? uniqueTrimmedPlaylistTitles(yt.playlistTitles)
         : undefined;
     // Prefer explicit playlistTitles overrides; fall back to root seriesName only when
@@ -1610,9 +1599,7 @@ export function buildMetadataForPlatform(
         );
         return speakerName !== undefined ? { speakerName } : {};
       })(),
-      ...(typeof sa?.speakerID === 'number' &&
-      Number.isInteger(sa.speakerID) &&
-      sa.speakerID > 0
+      ...(typeof sa?.speakerID === 'number' && Number.isInteger(sa.speakerID) && sa.speakerID > 0
         ? { speakerID: sa.speakerID }
         : {}),
       ...(preachDate !== undefined ? { preachDate } : {}),
@@ -1670,9 +1657,7 @@ export function buildMetadataForPlatform(
       ...(publishedDate !== undefined
         ? { letsChurchPublishedAt: letsChurchPublishedAtFromCalendarDate(publishedDate) }
         : {}),
-      ...(scheduledPublishAt
-        ? { letsChurchScheduledPublishAt: scheduledPublishAt }
-        : {}),
+      ...(scheduledPublishAt ? { letsChurchScheduledPublishAt: scheduledPublishAt } : {}),
       ...(typeof lc?.seriesId === 'string' && lc.seriesId.trim()
         ? { letsChurchSeriesId: lc.seriesId.trim() }
         : {}),

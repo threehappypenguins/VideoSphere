@@ -82,7 +82,7 @@ function LivestreamListThumbnail({ livestream }: { livestream: Livestream }) {
   const thumbnailUrl = getLivestreamListThumbnailUrl(livestream);
 
   return (
-    <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded bg-muted">
+    <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded bg-muted sm:w-40">
       {thumbnailUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- YouTube CDN thumbnails are not in next/image remotePatterns.
         <img src={thumbnailUrl} alt="" className="h-full w-full object-cover" />
@@ -166,7 +166,7 @@ export function StatusBadge({ status }: { status: LivestreamStatus }) {
 
   return (
     <span
-      className={`inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-center text-[11px] font-medium leading-snug ${className}`}
+      className={`inline-flex items-center justify-center whitespace-nowrap rounded-full border px-2 py-0.5 text-center text-[11px] font-medium leading-snug ${className}`}
     >
       {label}
     </span>
@@ -288,8 +288,10 @@ export function LivestreamsTableContent({
   dimStreamedRows = false,
 }: LivestreamsTableContentProps) {
   return (
-    <>
-      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-background md:hidden">
+    // Layout switches on the width of this container (not the viewport) because the dashboard
+    // sidebar takes a variable share of the viewport and would squeeze the table's title column.
+    <div className="@container">
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-background @3xl:hidden">
         {livestreams.map((livestream) => (
           <LivestreamMobileRow
             key={livestream.id}
@@ -304,31 +306,23 @@ export function LivestreamsTableContent({
           />
         ))}
       </div>
-      <div className="hidden overflow-hidden rounded-xl border border-border bg-background md:block">
+      <div className="hidden overflow-hidden rounded-xl border border-border bg-background @3xl:block">
         <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
           <thead>
             <tr className="border-b border-border text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <th
-                scope="col"
-                className={`px-4 py-3 text-left ${showScheduledColumn ? 'w-[30%]' : 'w-[40%]'}`}
-              >
+              {/* Title has no explicit width, so it absorbs all space the fixed columns leave over. */}
+              <th scope="col" className="px-4 py-3 text-left">
                 Title
               </th>
               {showScheduledColumn ? (
-                <th scope="col" className="w-[22%] px-4 py-3 text-left">
+                <th scope="col" className="w-32 px-4 py-3 text-left">
                   Scheduled
                 </th>
               ) : null}
-              <th
-                scope="col"
-                className={`px-4 py-3 text-left ${showScheduledColumn ? 'w-[18%]' : 'w-[24%]'}`}
-              >
+              <th scope="col" className="w-[6.5rem] py-3 pl-4 pr-2 text-left">
                 Status
               </th>
-              <th
-                scope="col"
-                className={`px-4 py-3 text-right ${showScheduledColumn ? 'w-[30%]' : 'w-[36%]'}`}
-              >
+              <th scope="col" className="w-36 px-4 py-3 text-right">
                 Actions
               </th>
             </tr>
@@ -359,7 +353,7 @@ export function LivestreamsTableContent({
                     >
                       <LivestreamListThumbnail livestream={livestream} />
                       <span className="min-w-0 flex-1">
-                        <span className="block max-w-full truncate text-foreground">{title}</span>
+                        <span className="line-clamp-3 break-words text-foreground">{title}</span>
                         {keySwapNote ? (
                           <span className="mt-0.5 block text-xs text-muted-foreground">
                             {keySwapNote}
@@ -377,7 +371,7 @@ export function LivestreamsTableContent({
                         aria-label={`Edit livestream "${title}"`}
                         className="flex min-h-12 w-full items-center px-4 py-3 text-left"
                       >
-                        <span className="block truncate">
+                        <span className="block">
                           {formatScheduledDateTime(livestream.scheduledStartTime)}
                         </span>
                       </button>
@@ -389,7 +383,7 @@ export function LivestreamsTableContent({
                       tabIndex={-1}
                       onClick={() => onEdit(livestream)}
                       aria-label={`Edit livestream "${title}"`}
-                      className="flex min-h-12 w-full items-center px-4 py-3 text-left"
+                      className="flex min-h-12 w-full items-center py-3 pl-4 pr-2 text-left"
                     >
                       <StatusBadge status={livestream.status} />
                     </button>
@@ -440,6 +434,6 @@ export function LivestreamsTableContent({
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }

@@ -118,9 +118,7 @@ export async function resolveLetsChurchChannelIdForSpeakers(
  * @param userId - Authenticated user id.
  * @returns Channel id, or `undefined` when Let's Church is not connected.
  */
-export async function getConnectedLetsChurchChannelId(
-  userId: string
-): Promise<string | undefined> {
+export async function getConnectedLetsChurchChannelId(userId: string): Promise<string | undefined> {
   const account = await getConnectedAccountWithTokens(userId, 'lets_church');
   const channelId = account?.platformUserId?.trim();
   return channelId || undefined;

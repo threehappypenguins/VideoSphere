@@ -37,6 +37,7 @@ import {
   formatYoutubeImportStatusLabel,
   isActiveYoutubeImportStatus,
 } from '@/lib/youtube-import/import-job-ui';
+import { retryYoutubeImportJob } from '@/lib/youtube-import/retry-import-client';
 import type { ApiResponse, Livestream, YoutubeImportJob } from '@/types';
 import type { YouTubeImportResolvedSource } from '@/lib/youtube-import/resolve-source';
 
@@ -111,6 +112,7 @@ export function YouTubeImportModal({
   const [isResolving, setIsResolving] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [showCancelImportConfirm, setShowCancelImportConfirm] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflictActiveJobId, setConflictActiveJobId] = useState<string | null>(null);
@@ -131,6 +133,8 @@ export function YouTubeImportModal({
     []
   );
   const completionHandledRef = useRef(false);
+  /** Job whose poll results may be applied; `null` while a retry is replacing the failed job. */
+  const activeJobIdRef = useRef<string | null>(null);
 
   const resetModalState = useCallback(() => {
     setStep('source');
@@ -324,6 +328,38 @@ export function YouTubeImportModal({
     void loadLivestreams(0);
   }, [loadLivestreams]);
 
+  const handleRetryFailedImport = useCallback(async () => {
+    if (!jobStatus || jobStatus.status !== 'failed') return;
+
+    setIsRetrying(true);
+    setErrorMessage(null);
+    // Drop any poll of the failed job that is still in flight: it must not overwrite the new job.
+    const previousActiveJobId = activeJobIdRef.current;
+    activeJobIdRef.current = null;
+    try {
+      const newJobId = await retryYoutubeImportJob(jobStatus);
+      completionHandledRef.current = false;
+      activeJobIdRef.current = newJobId;
+      setJobId(newJobId);
+      setJobStatus({
+        ...jobStatus,
+        id: newJobId,
+        status: 'pending',
+        progressPercent: 0,
+        errorMessage: null,
+        // A restarted job begins unqueued and unstaged, whatever the failed one had reached.
+        distributeQueued: false,
+        r2Key: null,
+        uploadJobId: null,
+      });
+    } catch (error) {
+      activeJobIdRef.current = previousActiveJobId;
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to retry YouTube import');
+    } finally {
+      setIsRetrying(false);
+    }
+  }, [jobStatus]);
+
   const handleCancelImport = useCallback(async () => {
     if (!jobId) return;
 
@@ -383,7 +419,16 @@ export function YouTubeImportModal({
   }, [jobId, loadLivestreams, open, step]);
 
   useEffect(() => {
-    if (!open || step !== 'progress' || !jobId) return;
+    activeJobIdRef.current = jobId;
+  }, [jobId]);
+
+  // Terminal jobs (failed, cancelled, completed) never change again, so stop polling them.
+  // Keep polling until the displayed status belongs to the tracked job.
+  const shouldPollJob =
+    jobStatus == null || jobStatus.id !== jobId || isActiveYoutubeImportStatus(jobStatus.status);
+
+  useEffect(() => {
+    if (!open || step !== 'progress' || !jobId || !shouldPollJob) return;
 
     let disposed = false;
     const controller = new AbortController();
@@ -397,7 +442,9 @@ export function YouTubeImportModal({
         if (!response.ok || disposed) return;
 
         const payload = (await response.json()) as ApiResponse<YoutubeImportJob>;
-        if (!payload.data || disposed) return;
+        // `disposed` only flips once React runs this effect's cleanup, which can be after a
+        // retry has already queued the new job; the ref changes synchronously with it.
+        if (!payload.data || disposed || activeJobIdRef.current !== jobId) return;
 
         setJobStatus(payload.data);
       } catch {
@@ -415,7 +462,7 @@ export function YouTubeImportModal({
       controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [jobId, open, step]);
+  }, [jobId, open, shouldPollJob, step]);
 
   useEffect(() => {
     if (!jobStatus || jobStatus.status !== 'completed' || completionHandledRef.current) {
@@ -729,9 +776,30 @@ export function YouTubeImportModal({
                 <p className="text-sm text-destructive">
                   {jobStatus.errorMessage?.trim() || 'The import failed.'}
                 </p>
-                <Button type="button" variant="outline" onClick={handleRetryAfterFailure}>
-                  Try a different source
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleRetryFailedImport()}
+                    disabled={isRetrying}
+                  >
+                    {isRetrying ? (
+                      <>
+                        <Loader2 className="animate-spin" />
+                        Retrying…
+                      </>
+                    ) : (
+                      'Retry import'
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleRetryAfterFailure}
+                    disabled={isRetrying}
+                  >
+                    Try a different source
+                  </Button>
+                </div>
               </div>
             ) : (
               <>

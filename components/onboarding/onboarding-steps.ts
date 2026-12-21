@@ -88,8 +88,39 @@ export const onboardingSteps: Step[] = [
     target: '[data-tour="draft-save-button"]',
     skipBeacon: true,
     placement: 'auto',
+    title: 'Save or Publish',
+    content:
+      "Save your work as a draft, or upload and distribute it when you're ready to publish. Click Next and we'll close this practice draft, then take a look at livestreams.",
+  },
+  {
+    id: 'livestreams-new-button',
+    target: '[data-tour="livestreams-new-button"]',
+    skipBeacon: true,
+    placement: 'bottom',
+    scrollOffset: 80,
+    title: 'Plan a Livestream',
+    content:
+      'Use "New livestream" to prepare a broadcast: add its title, description and thumbnail, choose your connected platforms, and schedule it. Livestreams move from Drafts to Scheduled, Live, and then Streamed.',
+  },
+  {
+    id: 'translation-nav-link',
+    // NOTE: The actual target is overridden in OnboardingTour.tsx with a
+    // visibility-checking function (desktop sidebar vs. mobile drawer trigger).
+    target: '[data-tour="translation-nav-link-desktop"], [data-tour="translation-nav-link-mobile"]',
+    skipBeacon: true,
+    placement: 'auto',
+    scrollOffset: 80,
+    title: 'Live Translation',
+    content: "Last stop: let's look at live audio translation for your livestreams.",
+  },
+  {
+    id: 'translation-overview',
+    target: '[data-tour="translation-overview"]',
+    skipBeacon: true,
+    placement: 'auto',
+    scrollOffset: 80,
     title: "You're All Set!",
     content:
-      "When you're ready to publish, this button uploads and distributes your video. Click Finish to complete this tour — we'll close this draft for now.",
+      'Add your own speech-to-text and translation provider keys here. Saving them creates your translation channel, so you can stream live audio for translation. Click Finish to complete this tour.',
   },
 ];

@@ -49,9 +49,6 @@ export async function POST(
       '[POST /api/uploads/jobs/:id/retry-sermon-audio-publish] Unexpected error:',
       error
     );
-    return NextResponse.json(
-      { error: 'Failed to retry SermonAudio publish' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to retry SermonAudio publish' }, { status: 500 });
   }
 }

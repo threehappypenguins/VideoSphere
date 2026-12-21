@@ -1,9 +1,6 @@
 import { after } from 'next/server';
 import { buildMetadataForPlatform } from '@/lib/draft-upload-metadata';
-import {
-  pollSermonAudioProcessing,
-  publishSermonAudio,
-} from '@/lib/platforms/sermon-audio';
+import { pollSermonAudioProcessing, publishSermonAudio } from '@/lib/platforms/sermon-audio';
 import { sermonAudioCrossPublishHasActiveSelection } from '@/lib/platforms/sermon-audio-cross-publish';
 import { getConnectedAccountWithTokens } from '@/lib/repositories/connected-accounts';
 import { getDraftById } from '@/lib/repositories/drafts';
@@ -150,13 +147,7 @@ export async function startSermonAudioPublishRetry(input: {
         err
       );
       try {
-        await updatePlatformUploadStatus(
-          platformUploadId,
-          'failed',
-          sermonId,
-          platformUrl,
-          detail
-        );
+        await updatePlatformUploadStatus(platformUploadId, 'failed', sermonId, platformUrl, detail);
       } catch (updateErr) {
         console.error(
           `[sermon-audio] Could not persist publish retry failure for platform_upload ${platformUploadId}:`,

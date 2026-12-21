@@ -155,9 +155,7 @@ export function resolveDraftDateForPlatform(
  */
 export function parseRecordedDateFromRequestBody(
   value: unknown
-):
-  | { ok: true; value: string | null | undefined }
-  | { ok: false; error: string } {
+): { ok: true; value: string | null | undefined } | { ok: false; error: string } {
   if (value === undefined) {
     return { ok: true, value: undefined };
   }

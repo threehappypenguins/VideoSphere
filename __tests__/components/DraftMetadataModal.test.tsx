@@ -497,7 +497,7 @@ describe('DraftMetadataModal privacy field', () => {
     expect(screen.queryByLabelText(/^Privacy$/i)).not.toBeInTheDocument();
   });
 
-  it('shows privacy when only Let\'s Church is selected', async () => {
+  it("shows privacy when only Let's Church is selected", async () => {
     render(
       <DraftMetadataModal
         mode="edit"
@@ -519,7 +519,7 @@ describe('DraftMetadataModal privacy field', () => {
     expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
   });
 
-  it('toggles Let\'s Church publish between Now (shared date) and Schedule (datetime)', async () => {
+  it("toggles Let's Church publish between Now (shared date) and Schedule (datetime)", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -584,9 +584,7 @@ describe('DraftMetadataModal privacy field', () => {
 
     await screen.findByRole('dialog');
     expect(screen.getByLabelText(/^Privacy(\s*\*)?$/i)).toBeInTheDocument();
-    expect(
-      screen.getByTitle(/selected platforms share one privacy setting/i)
-    ).toBeInTheDocument();
+    expect(screen.getByTitle(/selected platforms share one privacy setting/i)).toBeInTheDocument();
   });
 
   it('hides Unlisted for Vimeo-only drafts on basic accounts', async () => {

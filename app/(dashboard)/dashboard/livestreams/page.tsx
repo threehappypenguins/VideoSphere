@@ -8,11 +8,12 @@ import {
   LivestreamMetadataModal,
   type LivestreamEditorValues,
 } from '@/components/livestreams/LivestreamMetadataModal';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DeleteLivestreamDialog } from '@/components/livestreams/DeleteLivestreamDialog';
 import {
   LivestreamSection,
   LivestreamsTableContent,
   STREAMED_LIVESTREAM_PREVIEW_LIMIT,
-  displayTitle,
 } from '@/components/livestreams/LivestreamsListTable';
 import type {
   ApiResponse,
@@ -82,6 +83,11 @@ export default function LivestreamsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  /** True while the "discard unsaved new livestream" confirmation modal is open. */
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
+  /** Livestream awaiting delete confirmation in the modal, or `null` when none. */
+  const [pendingDeleteLivestream, setPendingDeleteLivestream] = useState<Livestream | null>(null);
   const [isDuplicatingId, setIsDuplicatingId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [editingLivestream, setEditingLivestream] = useState<LivestreamEditorValues | null>(null);
@@ -198,6 +204,11 @@ export default function LivestreamsPage() {
   );
 
   const handleKeySlotChanged = useCallback(async () => {
+    await loadLivestreams(undefined, { quiet: true });
+  }, [loadLivestreams]);
+
+  /** Thumbnail uploads/removals persist immediately, so refresh the list even if the editor is cancelled. */
+  const handleThumbnailChanged = useCallback(async () => {
     await loadLivestreams(undefined, { quiet: true });
   }, [loadLivestreams]);
 
@@ -364,23 +375,14 @@ export default function LivestreamsPage() {
     setEditingLivestream(null);
   }, [loadLivestreams]);
 
-  const handleCloseLivestreamModal = useCallback(async () => {
+  /** Closes the editor, deleting the backing row first when a never-saved create session ends. */
+  const finishCloseLivestreamModal = useCallback(async () => {
     if (
       isCreateSession &&
       editingLivestream?.id &&
       !createLivestreamSaved &&
       shouldDeleteCreateLivestreamOnCancelRef.current
     ) {
-      const hasMeaningful = livestreamEditorHasMeaningfulChanges(
-        editingLivestream,
-        createModalBaselineTargetsRef.current
-      );
-      if (hasMeaningful) {
-        const ok = window.confirm(
-          'Discard livestream? Unsaved changes will be lost and this livestream will be deleted.'
-        );
-        if (!ok) return;
-      }
       try {
         const response = await fetch(`/api/livestreams/${editingLivestream.id}`, {
           method: 'DELETE',
@@ -403,6 +405,32 @@ export default function LivestreamsPage() {
     setCreateLivestreamSaved(false);
     setEditingLivestream(null);
   }, [createLivestreamSaved, editingLivestream, isCreateSession, loadLivestreams]);
+
+  const handleCloseLivestreamModal = useCallback(async () => {
+    if (
+      isCreateSession &&
+      editingLivestream?.id &&
+      !createLivestreamSaved &&
+      shouldDeleteCreateLivestreamOnCancelRef.current &&
+      livestreamEditorHasMeaningfulChanges(editingLivestream, createModalBaselineTargetsRef.current)
+    ) {
+      // Unsaved work would be lost: ask first (see DiscardLivestreamDialog below).
+      setShowDiscardConfirm(true);
+      return;
+    }
+
+    await finishCloseLivestreamModal();
+  }, [createLivestreamSaved, editingLivestream, finishCloseLivestreamModal, isCreateSession]);
+
+  const handleConfirmDiscardLivestream = useCallback(async () => {
+    setIsDiscarding(true);
+    try {
+      await finishCloseLivestreamModal();
+    } finally {
+      setIsDiscarding(false);
+      setShowDiscardConfirm(false);
+    }
+  }, [finishCloseLivestreamModal]);
 
   const handleDeleteLivestreamById = useCallback(
     async (livestreamId: string): Promise<boolean> => {
@@ -430,13 +458,17 @@ export default function LivestreamsPage() {
         return;
       }
 
-      const title = displayTitle(livestream);
-      const confirmed = window.confirm(`Delete "${title}"? This cannot be undone.`);
-      if (!confirmed) return;
-
-      await handleDeleteLivestreamById(livestream.id);
+      setPendingDeleteLivestream(livestream);
     },
-    [editingLivestream?.id, handleDeleteLivestreamById]
+    [editingLivestream?.id]
+  );
+
+  const handleConfirmDeleteLivestream = useCallback(
+    async (livestream: Livestream) => {
+      await handleDeleteLivestreamById(livestream.id);
+      setPendingDeleteLivestream(null);
+    },
+    [handleDeleteLivestreamById]
   );
 
   const handleDuplicateLivestream = useCallback(
@@ -520,6 +552,7 @@ export default function LivestreamsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            data-tour="livestreams-new-button"
             onClick={() => {
               void handleNewLivestream();
             }}
@@ -663,7 +696,27 @@ export default function LivestreamsPage() {
         scheduledFacebookLivestreams={scheduledFacebookLivestreams}
         onKeySlotChanged={handleKeySlotChanged}
         onFacebookChanged={handleKeySlotChanged}
+        onThumbnailChanged={handleThumbnailChanged}
         onDelete={handleDeleteLivestreamById}
+      />
+
+      <ConfirmDialog
+        open={showDiscardConfirm}
+        title="Discard livestream?"
+        description="Unsaved changes will be lost and this livestream will be deleted."
+        confirmLabel="Discard"
+        pendingLabel="Discarding…"
+        cancelLabel="Keep editing"
+        isPending={isDiscarding}
+        onConfirm={handleConfirmDiscardLivestream}
+        onCancel={() => setShowDiscardConfirm(false)}
+      />
+
+      <DeleteLivestreamDialog
+        livestream={pendingDeleteLivestream}
+        isDeleting={pendingDeleteLivestream !== null && isDeletingId === pendingDeleteLivestream.id}
+        onConfirm={handleConfirmDeleteLivestream}
+        onCancel={() => setPendingDeleteLivestream(null)}
       />
     </div>
   );

@@ -10,16 +10,31 @@ function tagsEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.every((tag, index) => tag === b[index]);
 }
 
+/** How long (ms) a thumbnail uploaded from VideoSphere is trusted over YouTube's reported URL. */
+export const THUMBNAIL_UPLOAD_GRACE_MS = 10 * 60 * 1000;
+
+function isRecentThumbnailUpload(thumbnailUpdatedAt: string | undefined, nowMs: number): boolean {
+  const uploadedAtMs = Date.parse(thumbnailUpdatedAt?.trim() ?? '');
+  if (Number.isNaN(uploadedAtMs)) {
+    return false;
+  }
+  return nowMs - uploadedAtMs < THUMBNAIL_UPLOAD_GRACE_MS;
+}
+
 /**
  * Builds a partial livestream update from metadata fetched on YouTube.
  * YouTube is treated as the source of truth on pull — only changed fields are included.
+ * The thumbnail URL is not overwritten for {@link THUMBNAIL_UPLOAD_GRACE_MS} after an upload from
+ * VideoSphere, since YouTube can briefly keep reporting the previous thumbnail.
  * @param livestream - Current local livestream row.
  * @param metadata - Metadata from {@link lib/platforms/youtube-livestream-api!getYouTubeLiveBroadcastMetadata}.
+ * @param nowMs - Current time in epoch milliseconds (injectable for tests).
  * @returns Patch to apply, or `null` when the local row already matches YouTube.
  */
 export function buildLivestreamPatchFromYouTubeMetadata(
   livestream: Livestream,
-  metadata: YouTubeLiveBroadcastPullMetadata
+  metadata: YouTubeLiveBroadcastPullMetadata,
+  nowMs: number = Date.now()
 ): UpdateLivestreamPatch | null {
   const patch: UpdateLivestreamPatch = {};
   const youtubePatch: Partial<YouTubeLivestreamFields> = {};
@@ -100,6 +115,20 @@ export function buildLivestreamPatchFromYouTubeMetadata(
     metadata.embeddable !== currentYoutube.embeddable
   ) {
     youtubePatch.embeddable = metadata.embeddable;
+    hasChanges = true;
+  }
+
+  // Store YouTube's own thumbnail URL (including the auto-generated default tile for broadcasts
+  // without a custom thumbnail). Unsigned `i.ytimg.com/vi/<id>/…` URLs 404 for those broadcasts.
+  // Skip while a thumbnail uploaded from VideoSphere is still fresh: YouTube may keep returning the
+  // previous thumbnail for a while, which would overwrite the URL saved by the upload.
+  const nextThumbnailUrl = metadata.thumbnailUrl?.trim();
+  if (
+    nextThumbnailUrl &&
+    nextThumbnailUrl !== (currentYoutube.thumbnailUrl?.trim() ?? '') &&
+    !isRecentThumbnailUpload(currentYoutube.thumbnailUpdatedAt, nowMs)
+  ) {
+    youtubePatch.thumbnailUrl = nextThumbnailUrl;
     hasChanges = true;
   }
 

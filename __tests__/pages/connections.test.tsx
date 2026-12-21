@@ -535,6 +535,99 @@ describe('ConnectionsPage', () => {
     });
   });
 
+  describe('Onboarding tour target', () => {
+    const TOUR_SELECTOR = '[data-tour="first-connect-button"]';
+
+    /** Minimal connected account row; the page only needs `platform` to treat it as connected. */
+    function makeAccount(platform: ConnectedAccountPlatform) {
+      return {
+        id: `account-${platform}`,
+        userId: 'user-123',
+        platform,
+        tokenExpiry: new Date(Date.now() + 3600 * 1000).toISOString(),
+        hasRefreshToken: true,
+        hasYoutubeMainStreamKey: false,
+        hasYoutubeTempStreamKey: false,
+        platformUserId: `${platform}-user`,
+        platformName: `My ${platform}`,
+        $createdAt: new Date().toISOString(),
+        $updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const ALL_VIDEO_PLATFORMS: ConnectedAccountPlatform[] = [
+      'youtube',
+      'vimeo',
+      'facebook',
+      'lets_church',
+      'sermon_audio',
+    ];
+
+    beforeEach(() => {
+      setupAuthenticatedUser();
+    });
+
+    it('marks the topmost video platform when none are connected', async () => {
+      const page = await ConnectionsPage({ searchParams: makeSearchParams() });
+      render(page);
+
+      const targets = document.querySelectorAll(TOUR_SELECTOR);
+      expect(targets).toHaveLength(1);
+      expect(targets[0]).toHaveAttribute(
+        'data-platform',
+        getPlatformsInSection('Video Platforms')[0]
+      );
+    });
+
+    it('moves the target to the topmost unconnected platform when YouTube is connected', async () => {
+      mockGetConnectedAccountsWithHealth.mockResolvedValue([makeAccount('youtube')]);
+      const page = await ConnectionsPage({ searchParams: makeSearchParams() });
+      render(page);
+
+      // Connected platforms sort to the top, so the first unconnected row is second.
+      const videoPlatforms = getPlatformsInSection('Video Platforms');
+      expect(videoPlatforms[0]).toBe('youtube');
+
+      const targets = document.querySelectorAll(TOUR_SELECTOR);
+      expect(targets).toHaveLength(1);
+      expect(targets[0]).toHaveAttribute('data-platform', videoPlatforms[1]);
+      expect(targets[0]).not.toHaveAttribute('data-platform', 'youtube');
+    });
+
+    it('follows the next unconnected platform as more platforms are connected', async () => {
+      mockGetConnectedAccountsWithHealth.mockResolvedValue([
+        makeAccount('youtube'),
+        makeAccount('facebook'),
+      ]);
+      const page = await ConnectionsPage({ searchParams: makeSearchParams() });
+      render(page);
+
+      const videoPlatforms = getPlatformsInSection('Video Platforms');
+      expect(videoPlatforms.slice(0, 2)).toEqual(['facebook', 'youtube']);
+
+      const targets = document.querySelectorAll(TOUR_SELECTOR);
+      expect(targets).toHaveLength(1);
+      expect(targets[0]).toHaveAttribute('data-platform', videoPlatforms[2]);
+    });
+
+    it('marks no row when every video platform is connected', async () => {
+      mockGetConnectedAccountsWithHealth.mockResolvedValue(ALL_VIDEO_PLATFORMS.map(makeAccount));
+      const page = await ConnectionsPage({ searchParams: makeSearchParams() });
+      render(page);
+
+      // Backup platforms are still unconnected, but must never become the tour target.
+      expect(document.querySelectorAll(TOUR_SELECTOR)).toHaveLength(0);
+    });
+
+    it('never marks a backup platform row', async () => {
+      const page = await ConnectionsPage({ searchParams: makeSearchParams() });
+      render(page);
+
+      const backupSection = screen.getByRole('heading', { name: 'Backup' }).closest('section');
+      expect(backupSection?.querySelector(TOUR_SELECTOR)).toBeNull();
+    });
+  });
+
   describe('Back link', () => {
     beforeEach(() => {
       setupAuthenticatedUser();

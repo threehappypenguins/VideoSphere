@@ -101,7 +101,9 @@ export function LetsChurchSpeakerCombobox({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: title }),
       });
-      const payload = (await response.json().catch(() => ({}))) as ApiResponse<LetsChurchSpeakerOption> & {
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as ApiResponse<LetsChurchSpeakerOption> & {
         message?: string;
       };
       if (!response.ok || !payload.data) {

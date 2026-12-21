@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 interface AdminUserRow {
   userId: string;
@@ -50,6 +51,8 @@ export function UsersListSection({ currentUserId }: UsersListSectionProps) {
   const [error, setError] = useState<string | null>(null);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+  /** User awaiting delete confirmation in the modal, or `null` when none. */
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<AdminUserRow | null>(null);
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetUrl, setResetUrl] = useState('');
@@ -146,8 +149,6 @@ export function UsersListSection({ currentUserId }: UsersListSectionProps) {
   };
 
   const handleDelete = async (userId: string) => {
-    if (!window.confirm('Delete this user? This cannot be undone.')) return;
-
     setDeletingUserId(userId);
     setError(null);
     try {
@@ -310,7 +311,7 @@ export function UsersListSection({ currentUserId }: UsersListSectionProps) {
                           <button
                             type="button"
                             disabled={deletingUserId === user.userId}
-                            onClick={() => void handleDelete(user.userId)}
+                            onClick={() => setPendingDeleteUser(user)}
                             className="text-sm font-medium text-destructive hover:text-destructive/80 disabled:opacity-50"
                           >
                             {deletingUserId === user.userId ? 'Deleting…' : 'Delete'}
@@ -346,6 +347,23 @@ export function UsersListSection({ currentUserId }: UsersListSectionProps) {
           </button>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingDeleteUser !== null}
+        title="Delete user?"
+        description={`This will permanently delete ${
+          pendingDeleteUser ? displayName(pendingDeleteUser) : 'this user'
+        }${pendingDeleteUser?.email ? ` (${pendingDeleteUser.email})` : ''}. This cannot be undone.`}
+        confirmLabel="Delete user"
+        pendingLabel="Deleting…"
+        isPending={pendingDeleteUser !== null && deletingUserId === pendingDeleteUser.userId}
+        onConfirm={async () => {
+          if (!pendingDeleteUser) return;
+          await handleDelete(pendingDeleteUser.userId);
+          setPendingDeleteUser(null);
+        }}
+        onCancel={() => setPendingDeleteUser(null)}
+      />
 
       <Dialog
         open={resetModalOpen}

@@ -26,22 +26,22 @@
    - 7.3 [Draft & Metadata Management](#73-draft--metadata-management)
    - 7.4 [Multi-Platform Distribution](#74-multi-platform-distribution)
    - 7.5 [Scheduled Publishing (Stretch Goal)](#75-scheduled-publishing-stretch-goal)
-   - 7.6 [AI-Powered Metadata Generation](#76-ai-powered-metadata-generation)
+   - 7.6 [Live Audio Translation](#76-live-audio-translation)
    - 7.7 [User Authentication & Account Management](#77-user-authentication--account-management)
-   - 7.9 [Admin Dashboard](#79-admin-dashboard)
-   - 7.10 [Upload Job Tracking](#710-upload-job-tracking)
+   - 7.8 [Admin Dashboard](#78-admin-dashboard)
+   - 7.9 [Upload Job Tracking](#79-upload-job-tracking)
 8. [Information Architecture & Page Map](#8-information-architecture--page-map)
 9. [Data Model](#9-data-model)
 10. [API Design](#10-api-design)
 11. [Non-Functional Requirements](#11-non-functional-requirements)
 12. [Tech Stack & Architecture](#12-tech-stack--architecture)
 13. [Third-Party Integrations](#13-third-party-integrations)
-15. [User Stories](#15-user-stories)
-17. [Risks & Mitigations](#17-risks--mitigations)
-18. [Success Metrics](#18-success-metrics)
-19. [Development Model](#19-development-model)
-20. [Glossary](#20-glossary)
-21. [Open Source & Self-Hosting](#21-open-source--self-hosting)
+14. [User Stories](#14-user-stories)
+15. [Risks & Mitigations](#15-risks--mitigations)
+16. [Success Metrics](#16-success-metrics)
+17. [Development Model](#17-development-model)
+18. [Glossary](#18-glossary)
+19. [Open Source & Self-Hosting](#19-open-source--self-hosting)
 
 ---
 
@@ -51,7 +51,7 @@
 
 Users connect their platform accounts via OAuth2, create metadata drafts (title, description, tags, thumbnails), upload their video to Cloudflare R2 as temporary staging storage, and then initiate distribution to their selected platforms. VideoSphere handles the upload to each platform's API in the background, tracks job status in real time, and notifies the user upon completion or failure.
 
-VideoSphere is fully open source and designed to be self-hosted via Docker. Organizations and individuals can run their own instance with full control over their data, connected platform credentials, and AI configuration.
+VideoSphere is fully open source and designed to be self-hosted via Docker. Organizations and individuals can run their own instance with full control over their data, and connected platform credentials.
 
 ---
 
@@ -92,7 +92,7 @@ To become the go-to platform for anyone who publishes video content across multi
 | # | Goal                                      | Measure of Success                                                  |
 |---|-------------------------------------------|---------------------------------------------------------------------|
 | 1 | Eliminate repetitive uploads               | User uploads once to reach all connected platforms.                 |
-| 2 | Reduce metadata entry time by 80%         | AI generates title, description, and tags; user reviews and edits.  |
+| 2 | Reduce repetitive metadata entry          | Shared draft metadata is entered once and reused across platforms, with optional per-platform overrides. |
 | 3 | Provide centralized upload tracking        | Dashboard shows every upload job's status across all platforms.      |
 | 4 | Be fully open source and self-hostable via Docker for individuals and organizations of any size. | Project can be deployed and run consistently in self-hosted environments. |
 
@@ -108,7 +108,7 @@ To become the go-to platform for anyone who publishes video content across multi
 | **Age**      | 27                                                                                                        |
 | **Goals**    | Publish a weekly video to YouTube and Vimeo simultaneously with minimal effort.                            |
 | **Pains**    | Spends 30+ minutes per video duplicating uploads and re-entering metadata. Frequently forgets to update tags on one platform. |
-| **Scenario** | Maya uploads her video to VideoSphere, lets the AI generate metadata, tweaks the description, picks her thumbnail, selects YouTube + Vimeo, and hits "Distribute." Done in under 5 minutes. |
+| **Scenario** | Maya uploads her video to VideoSphere, enters her title and description once, tweaks them per platform where needed, picks her thumbnail, selects YouTube + Vimeo, and hits "Distribute." Done in under 5 minutes. |
 
 ### Persona 2: "Carlos the Marketing Manager"
 
@@ -128,7 +128,7 @@ To become the go-to platform for anyone who publishes video content across multi
 | **Age**      | 38                                                                                                        |
 | **Goals**    | Prepare all video metadata and drafts on Saturday so that Sunday morning can be spent on ministry, not managing uploads. |
 | **Pains**    | Sunday mornings are busy; there is no time to sit at a computer entering titles, descriptions, and tags across multiple platforms while services are happening. Volunteers are not always tech-savvy. |
-| **Scenario** | On Saturday afternoon, the media team creates a VideoSphere draft, entering the sermon title, description, scripture references as tags, and selecting YouTube and Vimeo as targets. The AI fills in an optimized description. The thumbnail is uploaded. Everything is ready. On Sunday morning, after the service, one volunteer clicks "Upload Video" to attach the recorded sermon file, then clicks "Distribute." VideoSphere handles the rest while the team focuses on people, not platforms. |
+| **Scenario** | On Saturday afternoon, the media team creates a VideoSphere draft, entering the sermon title, description, scripture references as tags, and selecting YouTube and Vimeo as targets. The thumbnail is uploaded. Everything is ready. On Sunday morning, after the service, one volunteer clicks "Upload Video" to attach the recorded sermon file, then clicks "Distribute." VideoSphere handles the rest while the team focuses on people, not platforms. |
 
 ---
 
@@ -162,7 +162,6 @@ The primary user journey follows this sequence:
    - User selects which connected platforms this video should be distributed to (e.g., YouTube + Vimeo + SermonAudio + Facebook) directly on the draft form.
    - Optionally, user clicks "Customize per platform" to override title/description/tags for a specific platform.
    - User selects or uploads a thumbnail per platform.
-   - User optionally clicks "Generate with AI" to auto-fill title, description, and tags based on the video file name or a user-provided prompt.
    - User sets visibility per platform (public, unlisted, private).
    - User optionally schedules a publish date/time per platform.
    - Draft is saved to MongoDB and can be returned to later.
@@ -274,18 +273,22 @@ The primary user journey follows this sequence:
 
 ---
 
-### 7.6 AI-Powered Metadata Generation
+### 7.6 Live Audio Translation
 
-**Description:** AI generates optimized video titles, descriptions, and tags to reduce manual effort.
+**Description:** Church and event teams can stream live translated captions (and optional spoken audio) to listeners at a public URL. This is a **per-user** feature: each user configures their own provider credentials, and there are no shared provider keys in the server environment. It is independent of the upload/distribution workflow.
 
 | ID     | Requirement                                                                                          | Priority |
 | ------ | ---------------------------------------------------------------------------------------------------- | -------- |
-| AI-01  | Users can click **"Generate with AI"** on the draft creation form to auto-fill title, description, and tags. | P0 |
-| AI-02  | The AI uses the video filename, any user-provided context/prompt, and selected platform(s) as input.  | P0       |
-| AI-03  | Generated metadata is presented in editable fields — the user can accept, edit, or regenerate.        | P0       |
-| AI-06  | AI generation respects platform-specific character limits (e.g., YouTube title max 100 chars, description max 5,000 chars). | P1 |
-| AI-07  | If per-platform metadata customization is enabled, the AI generates platform-optimized variants (e.g., different tag styles for YouTube vs. Vimeo). | P2 |
-| AI-08  | AI requests are routed through **OpenRouter** to access multiple models via a single API.             | P0       |
+| LT-01  | Each user has at most one **translation channel** with a unique public slug, created when the user first saves their translation settings. | P0 |
+| LT-02  | Users choose a **streaming speech-to-text (STT)** provider: Deepgram, AssemblyAI, Gladia, Speechmatics, Modulate, ElevenLabs, or Soniox (which also returns translated captions). | P0 |
+| LT-03  | Users separately choose a **caption translation** provider: Google Cloud Translation, Groq chat, or OpenRouter chat. There is no automatic fallback, and none is needed when STT is Soniox. | P0 |
+| LT-04  | Provider credentials are supplied by the user and encrypted at rest in MongoDB.                       | P0       |
+| LT-05  | Users set one **source language** and one or more **target languages** for listeners.                 | P0       |
+| LT-06  | Audio is ingested from the browser (**Add audio**) or, optionally, from OBS/RTMP via a MediaMTX sidecar with a per-user stream key. | P1 |
+| LT-07  | Listeners open `/listen/{slug}` **without logging in**, pick a language, and receive live captions over server-sent events (SSE). | P0 |
+| LT-08  | Upstream STT is opened only while at least one listener has chosen a language, so ingesting audio alone does not consume billable STT. | P0 |
+| LT-09  | Users can configure a Google Cloud TTS voice per target language so listeners can hear **spoken translation**; source-language listeners hear the live source audio. | P1 |
+| LT-10  | Singing and music are detected automatically and captions are suppressed (replaced by a music marker) while they play. | P2 |
 
 ---
 
@@ -306,7 +309,7 @@ The primary user journey follows this sequence:
 
 ---
 
-### 7.9 Admin Dashboard
+### 7.8 Admin Dashboard
 
 **Description:** A protected admin area for application management.
 
@@ -322,7 +325,7 @@ The primary user journey follows this sequence:
 
 ---
 
-### 7.10 Upload Job Tracking
+### 7.9 Upload Job Tracking
 
 **Description:** Users track the status of their video distributions in real time.
 
@@ -349,6 +352,8 @@ The primary user journey follows this sequence:
 /dashboard/uploads?editDraft=[id]   Edit a specific draft (opens metadata modal; `/dashboard/uploads/[id]` redirects here)
 /dashboard/uploads/[id]/upload      Upload entrypoint for a draft (upload → distribute flow)
 /dashboard/uploads/history            Completed and failed upload history
+/dashboard/translation        Live translation setup (providers, languages, audio ingest)
+/listen/[slug]              Public live translation listener page (no login)
 /profile                    User profile, account status, connected accounts
 /profile/connections        Manage connected platform accounts (OAuth)
 /admin/dashboard            Admin-only: user management, stats, error logs
@@ -356,7 +361,7 @@ The primary user journey follows this sequence:
 /api/auth/*                 Auth-related API routes
 /api/uploads/*              Upload and distribution API routes
 /api/drafts/*               Draft CRUD API routes
-/api/ai/generate-metadata   AI metadata generation endpoint
+/api/translation/*          Live translation owner and public listener API routes
 ```
 
 ---
@@ -441,6 +446,24 @@ Shared columns use the same field names across platforms; meaning depends on `pl
 | `createdAt`      | `string` | ISO 8601 timestamp                                   |
 | `updatedAt`      | `string` | ISO 8601 timestamp                                   |
 
+#### Live Translation Channel (MongoDB `live_translation_channels` collection)
+
+One per user. Provider API keys and the service account JSON are encrypted at rest.
+
+| Field                   | Type       | Description                                                   |
+| ----------------------- | ---------- | ------------------------------------------------------------- |
+| `userId`                | `string`   | Foreign key → User (unique)                                   |
+| `slug`                  | `string`   | Unique public slug used at `/listen/{slug}`                   |
+| `publicEnabled`         | `boolean`  | Whether the public listen page is enabled                     |
+| `sourceLanguage`        | `string`   | Language spoken by the presenter                              |
+| `enabledLanguages`      | `string[]` | Target languages offered to listeners                         |
+| `sttProvider`           | `string`   | `'deepgram'`, `'assemblyai'`, `'gladia'`, `'speechmatics'`, `'soniox'`, `'modulate'`, or `'elevenlabs'` |
+| `textTranslateProvider` | `string`   | `'gcp'`, `'groq'`, or `'openrouter'` (unused with Soniox)     |
+| `*ApiKeyEncrypted`      | `string`   | Encrypted per-provider API keys (and GCP service account JSON) |
+| `gcpTtsVoices`          | `map`      | Language code → Google Cloud TTS voice name                   |
+| `streamKeyHash` / `streamKeyEncrypted` | `string` | RTMP stream key hash (auth) and encrypted copy (owner reveal) |
+| `createdAt` / `updatedAt` | `string` | ISO 8601 timestamps                                           |
+
 ### Entity Relationship Diagram
 
 ```
@@ -448,6 +471,11 @@ Shared columns use the same field names across platforms; meaning depends on `pl
 │   User   │──1:N──│  Connected       │
 │          │       │  Account         │
 │          │──1:N──│                  │
+│          │       └──────────────────┘
+│          │
+│          │──1:1──┌──────────────────┐
+│          │       │  Translation     │
+│          │       │  Channel         │
 │          │       └──────────────────┘
 │          │
 │          │──1:N──┌──────────┐
@@ -516,11 +544,23 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | POST   | `/api/uploads/jobs/[id]/retry`  | Retry a failed platform upload          | Yes           |
 | GET    | `/api/uploads/usage`            | Get upload usage analytics                          | Yes |
 
-### AI Routes
+### Live Translation Routes
 
-| Method | Endpoint                        | Description                             | Auth Required |
-| ------ | ------------------------------- | --------------------------------------- | ------------- |
-| POST   | `/api/ai/generate-metadata`     | Generate title, description, and tags   | Yes           |
+| Method | Endpoint                                  | Description                                          | Auth Required |
+| ------ | ----------------------------------------- | ---------------------------------------------------- | ------------- |
+| GET / PATCH / DELETE | `/api/translation/channel`  | Read, update, or delete the user's channel           | Yes           |
+| PUT    | `/api/translation/credentials`            | Save providers, languages, and credentials (creates the channel on first save) | Yes |
+| DELETE | `/api/translation/credentials/[kind]`     | Remove one stored provider credential                | Yes           |
+| POST / DELETE | `/api/translation/stream-key`      | Generate/rotate or delete the RTMP stream key        | Yes           |
+| GET    | `/api/translation/status`                 | Channel readiness and ingest status                  | Yes           |
+| POST / DELETE | `/api/translation/ingest/audio`    | Start/stop browser audio ingest                      | Yes           |
+| POST   | `/api/translation/gcp-voices`             | List Google Cloud TTS voices for the saved service account | Yes     |
+| POST   | `/api/translation/gcp-voice-preview`      | Preview a Google Cloud TTS voice                     | Yes           |
+| GET    | `/api/translation/public/[slug]`          | Public listen page metadata                          | No            |
+| GET    | `/api/translation/public/[slug]/events`   | Public caption stream (SSE)                          | No            |
+| POST   | `/api/translation/public/[slug]/want-audio` | Listener opts in or out of spoken audio            | No            |
+| GET    | `/api/translation/public/audio/[audioId]` | Fetch a synthesized audio clip                       | No            |
+| POST   | `/api/translation/rtmp/auth`, `/api/translation/rtmp/publisher` | MediaMTX auth and publisher hooks (internal) | Stream key / secret |
 
 ### Admin Routes
 
@@ -546,7 +586,6 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | ----- | -------------------------------------------------------------------------------------------- |
 | NF-01 | Pages load in under 3 seconds on a standard broadband connection.                            |
 | NF-02 | Video upload to R2 saturates the user's available bandwidth (no artificial throttling).       |
-| NF-03 | AI metadata generation responds within 10 seconds.                                           |
 | NF-04 | The Dashboard renders up to 100 upload jobs without pagination lag.                          |
 
 ### Security
@@ -556,7 +595,7 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | NF-05 | Connected-platform secrets (OAuth tokens, API keys, SFTP credentials) are encrypted at rest in MongoDB. |
 | NF-07 | All API routes validate request input before use (JSON parsing, TypeScript type guards, route-local validators, and shared `lib/` parsers); reject malformed requests with 400 errors. Persisted data is validated by Mongoose schemas.  |
 | NF-08 | Presigned R2 URLs expire within 15 minutes to prevent unauthorized access.                   |
-| NF-09 | Rate limiting on auth endpoints and AI generation endpoint to prevent abuse.                 |
+| NF-09 | Rate limiting on auth endpoints to prevent abuse.                                            |
 | NF-10 | Server-side route protection via `proxy.ts` for all protected routes.                   |
 
 ### Reliability
@@ -618,7 +657,6 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | ----------------- | --------------------------------------------- |
 | **MongoDB**       | Primary database for users, drafts, upload jobs, and connected accounts. |
 | **Cloudflare R2** | Temporary video file storage (S3-compatible)  |
-| **OpenRouter**    | AI model proxy (access multiple LLMs via one API) |
 
 ### Platform APIs
 
@@ -649,56 +687,47 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                         CLIENT (Browser)                            │
-│  Next.js App Router — React 19 — shadcn/ui — Tailwind CSS 4       │
-│  ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────────────┐  │
-│  │ Dashboard  │ │ Upload    │ │ Drafts    │ │ Profile/Settings  │  │
-│  │ (jobs,     │ │ Flow      │ │ Editor    │ │ (connections,     │  │
-│  │  history)  │ │           │ │           │ │  subscription)    │  │
-│  └─────┬─────┘ └─────┬─────┘ └─────┬─────┘ └────────┬──────────┘  │
-│        │              │             │                │              │
-└────────┼──────────────┼─────────────┼────────────────┼──────────────┘
-         │              │             │                │
-         ▼              ▼             ▼                ▼
+│                           CLIENT (Browser)                          │
+│      Next.js App Router — React 19 — shadcn/ui — Tailwind CSS 4     │
+│ ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────────────┐ │
+│ │ Dashboard  │ │ Uploads    │ │ Translation│ │ Profile / Settings │ │
+│ │ (jobs)     │ │ (drafts)   │ │ (owner UI) │ │ (connections)      │ │
+│ └────────────┘ └────────────┘ └────────────┘ └────────────────────┘ │
+└─────────────────────────────────────────────────────────────────────┘
+         │              │              │                  │
+         ▼              ▼              ▼                  ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    NEXT.JS API ROUTES (Server)                      │
-│  ┌──────────┐ ┌──────────────┐ ┌───────────┐ ┌──────────────────┐  │
-│  │ /api/     │ │ /api/uploads │ │ /api/     │ │ /api/ai/         │  │
-│  │ auth/*    │ │ /distribute  │ │ drafts/*  │ │ generate-metadata│  │
-│  └────┬─────┘ └──────┬───────┘ └─────┬─────┘ └────────┬─────────┘  │
-│       │              │               │                │              │
-│  ┌────┴─────┐   ┌────┴────────────┐  │          ┌─────┴──────────┐  │
-│  │proxy.ts  │   │ Distribution     │  │          │ OpenRouter     │  │
-│  │(route    │   │ Engine           │  │          │ API Client     │  │
-│  │ protect) │   │ ┌─────────────────┐ │  │          └────────────────┘  │
-│  │          │   │ │ YouTube Adapter │ │  │                            │
-│  └──────────┘   │ │ Vimeo Adapter   │ │  │                            │
-│                 │ │ SermonAudio     │ │  │                            │
-│                 │ │ Adapter         │ │  │                            │
-│                 │ │ Facebook Adapter│ │  │                            │
-│                 │ └─────────────────┘ │  │                            │
-│                 └────────┬─────────┘  │                            │
-└──────────────────────────┼────────────┼────────────────────────────┘
-                           │            │
-              ┌────────────┼────────────┼────────────────┐
-              │            ▼            ▼                │
-              │  ┌──────────────┐ ┌──────────────┐      │
-              │  │ Cloudflare   │ │  MongoDB     │      │
-              │  │ R2 (temp     │ │  (users,     │      │
-              │  │  video       │ │   drafts,    │      │
-              │  │  storage)    │ │   jobs,      │      │
-              │  └──────────────┘ │   tokens)    │      │
-              │                   └──────────────┘      │
-              │                                         │
-              │  ┌──────────────┐ ┌──────────────┐      │
-              │  │ YouTube      │ │ Vimeo        │      │
-              │  │ Data API v3  │ │ API          │      │
-              │  └──────────────┘ └──────────────┘      │
-              │  ┌──────────────┐ ┌──────────────┐      │
-              │  │ SermonAudio  │ │ Facebook     │      │
-              │  │ API          │ │ Graph API    │      │
-              │  └──────────────┘ └──────────────┘      │
-              └─────────────────────────────────────────┘
+│            NEXT.JS API ROUTES (Server) — all under /api/            │
+│ ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────────────┐ │
+│ │ auth/*     │ │ uploads/*  │ │ drafts/*   │ │ translation/*      │ │
+│ └────────────┘ └────────────┘ └────────────┘ └────────────────────┘ │
+│                                                                     │
+│ ┌──────────────────┐ ┌─────────────────────┐ ┌────────────────────┐ │
+│ │ Route protection │ │ Distribution Engine │ │ Translation Hub    │ │
+│ │ proxy.ts         │ │ YouTube Adapter     │ │ Streaming STT (WS) │ │
+│ └──────────────────┘ │ Vimeo Adapter       │ │ Caption MT         │ │
+│                      │ SermonAudio Adapter │ │ Optional spoken TTS│ │
+│                      │ Facebook Adapter    │ └────────────────────┘ │
+│                      └─────────────────────┘                        │
+└─────────────────────────────────────────────────────────────────────┘
+            ▼                     ▼                      ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                       DATA & EXTERNAL SERVICES                      │
+│ ┌──────────────────────────────┐ ┌────────────────────────────────┐ │
+│ │ Cloudflare R2                │ │ MongoDB                        │ │
+│ │ (temp video staging)         │ │ (users, drafts, jobs, tokens,  │ │
+│ └──────────────────────────────┘ │ translation channels)          │ │
+│                                  └────────────────────────────────┘ │
+│ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ │
+│ │ YouTube      │ │ Vimeo        │ │ SermonAudio  │ │ Facebook     │ │
+│ │ Data API v3  │ │ API          │ │ API          │ │ Graph API    │ │
+│ └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘ │
+│ ┌───────────────────┐ ┌────────────────────┐ ┌────────────────────┐ │
+│ │ Streaming STT     │ │ Caption MT         │ │ Google Cloud TTS   │ │
+│ │ (Deepgram, etc.)  │ │ GCP / Groq /       │ │ (spoken listen)    │ │
+│ └───────────────────┘ │ OpenRouter         │ └────────────────────┘ │
+│                       └────────────────────┘                        │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -713,13 +742,15 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | **Vimeo**        | Video distribution                   | Vimeo API (`vimeo` npm)       | Upload video, set metadata                        |
 | **SermonAudio**  | Video distribution for faith-based audiences | SermonAudio REST API (API key) | Upload sermon video, set metadata                 |
 | **Facebook**     | Video distribution to Pages/Groups   | Facebook Graph API (OAuth2)    | Upload video, set title, description, visibility  |
-| **OpenRouter**   | AI model access                      | REST API / Vercel AI SDK       | Chat completions for metadata generation          |
+| **STT providers**| Live translation speech-to-text     | Streaming WebSocket APIs       | Deepgram, AssemblyAI, Gladia, Speechmatics, Modulate, ElevenLabs, Soniox (per-user keys) |
+| **Caption translation** | Live translation text translation | REST APIs                  | Google Cloud Translation, Groq chat, or OpenRouter chat (text only; per-user keys) |
+| **Google Cloud TTS** | Live translation spoken audio    | REST API (service account)     | Synthesize speech per target language             |
 | **Google OAuth2**| User sign-in                         | OAuth2 provider integration    | Sign in with Google                               |
 
 
 ---
 
-## 15. User Stories
+## 14. User Stories
 
 ### Epic 1: Platform Connection
 
@@ -753,16 +784,16 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | US-14 | As a user, I want to select a thumbnail per platform.                                              | Thumbnail upload/selection per platform; stored with draft.         |
 | US-15 | As a user, I want to set visibility (public/unlisted/private) per platform.                        | Visibility dropdown per platform; applied during distribution.      |
 
-### Epic 4: AI Metadata Generation
+### Epic 4: Live Translation
 
 | ID   | Story                                                                                             | Acceptance Criteria                                                |
 | ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| US-16 | As a user, I want AI to generate a title, description, and tags for my video.                     | Clicking "Generate with AI" fills all metadata fields with AI-generated content. |
-| US-17 | As a user, I want to edit AI-generated metadata before publishing.                                | AI output populates editable fields; user can modify freely.        |
-| US-18 | As a user, I want fast AI metadata generation for quick drafting.                                  | AI requests can use a latency-optimized model profile via OpenRouter. |
-| US-19 | As a user, I want higher-quality AI-generated metadata when needed.                                | AI requests can use a higher-quality model profile for improved output. |
+| US-35 | As a church media coordinator, I want to configure my own speech-to-text and translation providers so that I control costs and credentials. | Provider and key selections are saved encrypted; no shared server keys are required. |
+| US-36 | As a presenter, I want my live audio streamed from the browser or OBS so that I can caption a service. | Add audio or RTMP ingest feeds the translation pipeline.            |
+| US-37 | As a listener, I want to open a public link and choose my language so that I can follow along without an account. | `/listen/{slug}` shows live captions in the chosen language without login. |
+| US-38 | As a listener, I want to hear the translation spoken so that I do not have to read.               | A configured TTS voice plays spoken translation for the chosen language. |
 
-### Epic 6: Authentication & Account
+### Epic 5: Authentication & Account
 
 | ID   | Story                                                                                             | Acceptance Criteria                                                |
 | ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -772,7 +803,7 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | US-26 | As a user, I want to log out so that my session is secure.                                        | Session destroyed; redirected to landing page.                      |
 | US-27 | As a user, I want to view my profile and account status.                                          | Profile page shows name, email, role, and account connection status. |
 
-### Epic 8: Admin
+### Epic 6: Admin
 
 | ID   | Story                                                                                             | Acceptance Criteria                                                |
 | ---- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -783,7 +814,7 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 
 ---
 
-## 17. Risks & Mitigations
+## 15. Risks & Mitigations
 
 | # | Risk                                                      | Impact | Probability | Mitigation                                                                                   |
 |---|-----------------------------------------------------------|--------|-------------|----------------------------------------------------------------------------------------------|
@@ -792,17 +823,15 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 | 3 | **Large file uploads (5 GB)** time out or fail mid-transfer| High   | Medium      | Use multipart/resumable uploads to R2; implement chunked upload progress tracking.            |
 | 4 | **Cloudflare R2 storage costs** grow with uncleaned files  | Medium | Medium      | Enforce 72-hour TTL cleanup; delete temp files immediately after successful distribution.     |
 | 5 | **YouTube API quota** (10,000 units/day default) exhausted | High   | Low         | Monitor quota usage; warn users when approaching limits; apply for higher quota if needed.    |
-| 6 | **AI API downtime** prevents metadata generation           | Low    | Low         | Metadata generation is optional; users can always enter metadata manually. Show graceful error.|
-| 7 | **Docker/MongoDB setup** issues slow onboarding            | Medium | Medium      | Detailed `docs/local-setup.md` guide; Dev Container as fallback.                  |
+| 6 | **Docker/MongoDB setup** issues slow onboarding            | Medium | Medium      | Detailed `docs/local-setup.md` guide; Dev Container as fallback.                  |
 
 ---
 
-## 18. Success Metrics
+## 16. Success Metrics
 
 | Metric                                      | Target                                   |
 | ------------------------------------------- | ---------------------------------------- |
 | Core workflow implemented end-to-end        | Upload to distribution works for YouTube, Vimeo, SermonAudio, and Facebook |
-| AI metadata generation functional            | Returns usable results within 10 seconds |
 | Admin dashboard shows real data              | User table + stats populated             |
 | All CI checks passing                        | Lint, format, type-check, build          |
 | Application runs in Docker                   | `docker-compose up` brings up full stack |
@@ -818,20 +847,19 @@ All API routes follow Next.js App Router **Route Handlers** (`app/api/`).
 
 ---
 
-## 19. Development Model
+## 17. Development Model
 
 Development follows an iterative, open-source contribution model. See the project's GitHub Issues and Milestones for current priorities.
 
 ---
 
-## 20. Glossary
+## 18. Glossary
 
 | Term                  | Definition                                                                                           |
 | --------------------- | ---------------------------------------------------------------------------------------------------- |
 | **Distribution**      | The process of uploading a video from VideoSphere's temporary storage to one or more external video platforms. |
 | **Draft**             | A saved set of video metadata (title, description, tags, platforms, visibility) before distribution.  |
 | **OAuth2**            | An authorization framework that allows third-party applications to access user resources without exposing credentials. |
-| **OpenRouter**        | An API proxy that provides access to multiple AI language models through a single endpoint.           |
 | **Platform Adapter**  | A module in VideoSphere's distribution engine that implements the upload logic for a specific platform (e.g., YouTube adapter, Vimeo adapter). |
 | **Presigned URL**     | A time-limited URL that grants temporary permission to upload or download a specific object from cloud storage. |
 | **R2**                | Cloudflare's S3-compatible object storage service used as temporary video staging.                    |
@@ -840,7 +868,7 @@ Development follows an iterative, open-source contribution model. See the projec
 
 ---
 
-## 21. Open Source & Self-Hosting
+## 19. Open Source & Self-Hosting
 
 VideoSphere is released as open source software. The project welcomes contributions from the community.
 
@@ -853,7 +881,6 @@ VideoSphere is designed to run as a Docker container. A `docker-compose.yml` is 
 - Docker and Docker Compose
 - A Cloudflare R2 bucket (for temporary video staging)
 - API credentials for the platforms you wish to distribute to (YouTube, Vimeo, SermonAudio, Facebook)
-- An OpenRouter API key (for AI metadata generation)
 
 ### Contributing
 

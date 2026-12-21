@@ -7,6 +7,7 @@ import {
   LivestreamMetadataModal,
   type LivestreamEditorValues,
 } from '@/components/livestreams/LivestreamMetadataModal';
+import { DeleteLivestreamDialog } from '@/components/livestreams/DeleteLivestreamDialog';
 import { LivestreamsTableContent } from '@/components/livestreams/LivestreamsListTable';
 import type { ApiResponse, ConnectedAccountPublic, Livestream } from '@/types';
 import {
@@ -40,68 +41,75 @@ export function StreamedLivestreamsHistoryClient() {
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  /** Livestream awaiting delete confirmation in the modal, or `null` when none. */
+  const [pendingDeleteLivestream, setPendingDeleteLivestream] = useState<Livestream | null>(null);
   const [isDuplicatingId, setIsDuplicatingId] = useState<string | null>(null);
   const [editingLivestream, setEditingLivestream] = useState<LivestreamEditorValues | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  const loadHistory = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const response = await fetch(
-        `/api/livestreams?status=streamed&limit=${STREAMED_HISTORY_PAGE_SIZE}&offset=${offset}`,
-        { cache: 'no-store' }
-      );
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(payload?.message ?? 'Failed to load streamed livestreams');
-      }
+  const loadHistory = useCallback(
+    async (options?: { quiet?: boolean }) => {
+      // Quiet refreshes keep the list (and any open editor) mounted instead of showing the loader.
+      if (options?.quiet !== true) setIsLoading(true);
+      try {
+        const response = await fetch(
+          `/api/livestreams?status=streamed&limit=${STREAMED_HISTORY_PAGE_SIZE}&offset=${offset}`,
+          { cache: 'no-store' }
+        );
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+          throw new Error(payload?.message ?? 'Failed to load streamed livestreams');
+        }
 
-      const payload = (await response.json()) as StreamedLivestreamsHistoryResponse;
-      const data = Array.isArray(payload.data) ? payload.data : [];
-      const totalCount = payload.meta?.total ?? 0;
-      const pageSize = STREAMED_HISTORY_PAGE_SIZE;
+        const payload = (await response.json()) as StreamedLivestreamsHistoryResponse;
+        const data = Array.isArray(payload.data) ? payload.data : [];
+        const totalCount = payload.meta?.total ?? 0;
+        const pageSize = STREAMED_HISTORY_PAGE_SIZE;
 
-      if (totalCount === 0) {
+        if (totalCount === 0) {
+          setLivestreams([]);
+          setTotal(0);
+          if (offset > 0) setOffset(0);
+          return;
+        }
+
+        setTotal(totalCount);
+
+        const lastPageOffset = Math.max(0, Math.floor((totalCount - 1) / pageSize) * pageSize);
+        if (offset > lastPageOffset) {
+          setOffset(lastPageOffset);
+          return;
+        }
+
+        setLivestreams(data);
+
+        if (!hasLoadedConnections) {
+          const connectionsResponse = await fetch('/api/platforms/connections', {
+            cache: 'no-store',
+          });
+          if (connectionsResponse.ok) {
+            const connectionsPayload = (await connectionsResponse.json()) as ApiResponse<
+              ConnectedAccountPublic[]
+            >;
+            setConnectionSnapshots(
+              toLivestreamConnectionSnapshots(
+                Array.isArray(connectionsPayload.data) ? connectionsPayload.data : []
+              )
+            );
+          }
+          setHasLoadedConnections(connectionsResponse.ok);
+        }
+      } catch (error) {
+        if (options?.quiet === true) return;
+        toast.error(error instanceof Error ? error.message : 'Failed to load streamed livestreams');
         setLivestreams([]);
         setTotal(0);
-        if (offset > 0) setOffset(0);
-        return;
+      } finally {
+        setIsLoading(false);
       }
-
-      setTotal(totalCount);
-
-      const lastPageOffset = Math.max(0, Math.floor((totalCount - 1) / pageSize) * pageSize);
-      if (offset > lastPageOffset) {
-        setOffset(lastPageOffset);
-        return;
-      }
-
-      setLivestreams(data);
-
-      if (!hasLoadedConnections) {
-        const connectionsResponse = await fetch('/api/platforms/connections', {
-          cache: 'no-store',
-        });
-        if (connectionsResponse.ok) {
-          const connectionsPayload = (await connectionsResponse.json()) as ApiResponse<
-            ConnectedAccountPublic[]
-          >;
-          setConnectionSnapshots(
-            toLivestreamConnectionSnapshots(
-              Array.isArray(connectionsPayload.data) ? connectionsPayload.data : []
-            )
-          );
-        }
-        setHasLoadedConnections(connectionsResponse.ok);
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to load streamed livestreams');
-      setLivestreams([]);
-      setTotal(0);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [hasLoadedConnections, offset]);
+    },
+    [hasLoadedConnections, offset]
+  );
 
   useEffect(() => {
     void loadHistory();
@@ -208,11 +216,19 @@ export function StreamedLivestreamsHistoryClient() {
   );
 
   const handleDeleteLivestream = useCallback(
-    async (livestream: Livestream) => {
+    (livestream: Livestream) => {
       if (isDeletingId) return;
-      await handleDeleteLivestreamById(livestream.id);
+      setPendingDeleteLivestream(livestream);
     },
-    [isDeletingId, handleDeleteLivestreamById]
+    [isDeletingId]
+  );
+
+  const handleConfirmDeleteLivestream = useCallback(
+    async (livestream: Livestream) => {
+      await handleDeleteLivestreamById(livestream.id);
+      setPendingDeleteLivestream(null);
+    },
+    [handleDeleteLivestreamById]
   );
 
   const handleDuplicateLivestream = useCallback(
@@ -323,7 +339,15 @@ export function StreamedLivestreamsHistoryClient() {
         scheduledFacebookLivestreams={scheduledFacebookLivestreams}
         onKeySlotChanged={loadHistory}
         onFacebookChanged={loadHistory}
+        onThumbnailChanged={() => loadHistory({ quiet: true })}
         onDelete={handleDeleteLivestreamById}
+      />
+
+      <DeleteLivestreamDialog
+        livestream={pendingDeleteLivestream}
+        isDeleting={pendingDeleteLivestream !== null && isDeletingId === pendingDeleteLivestream.id}
+        onConfirm={handleConfirmDeleteLivestream}
+        onCancel={() => setPendingDeleteLivestream(null)}
       />
     </>
   );

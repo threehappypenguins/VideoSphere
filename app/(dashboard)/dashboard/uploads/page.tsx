@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Copy, Loader2, Trash2 } from 'lucide-react';
 import { DraftMetadataModal, type DraftEditorValues } from '@/components/drafts/DraftMetadataModal';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { backupNamingForStorage, normalizeBackupFileNameSettings } from '@/lib/backup-filename';
 import { useOnboardingContext } from '@/components/onboarding/OnboardingContext';
 import type {
@@ -104,6 +105,11 @@ export default function UploadsPage() {
   const [isSavingCreate, setIsSavingCreate] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  /** Draft awaiting delete confirmation in the modal, or `null` when none. */
+  const [pendingDeleteDraft, setPendingDeleteDraft] = useState<Draft | null>(null);
+  /** True while the "discard unsaved new draft" confirmation modal is open. */
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
   const [isDuplicatingId, setIsDuplicatingId] = useState<string | null>(null);
   const [isOpeningCreate, setIsOpeningCreate] = useState(false);
   /** True after the user successfully saves a draft that was opened via minimal create. */
@@ -260,25 +266,9 @@ export default function UploadsPage() {
         return;
       }
 
-      const confirmed = window.confirm(`Delete "${draft.title}"? This cannot be undone.`);
-      if (!confirmed) return;
-
-      setIsDeletingId(draft.id);
-      try {
-        const response = await fetch(`/api/drafts/${draft.id}`, { method: 'DELETE' });
-        if (!response.ok) {
-          const err = (await response.json().catch(() => null)) as { message?: string } | null;
-          throw new Error(err?.message ?? 'Failed to delete draft');
-        }
-        toast.success('Draft deleted');
-        await loadDrafts();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Failed to delete draft');
-      } finally {
-        setIsDeletingId(null);
-      }
+      setPendingDeleteDraft(draft);
     },
-    [creatingDraft?.id, editingDraft?.id, loadDrafts]
+    [creatingDraft?.id, editingDraft?.id]
   );
 
   const handleDeleteDraftById = useCallback(
@@ -302,6 +292,12 @@ export default function UploadsPage() {
     },
     [loadDrafts]
   );
+
+  const handleConfirmDeleteDraft = useCallback(async () => {
+    if (!pendingDeleteDraft) return;
+    await handleDeleteDraftById(pendingDeleteDraft.id);
+    setPendingDeleteDraft(null);
+  }, [handleDeleteDraftById, pendingDeleteDraft]);
 
   const handleDuplicateDraft = useCallback(
     async (draft: Draft) => {
@@ -364,12 +360,8 @@ export default function UploadsPage() {
             recordedDate: editingDraft.recordedDate?.trim()
               ? editingDraft.recordedDate.trim()
               : null,
-            speakerName: editingDraft.speakerName?.trim()
-              ? editingDraft.speakerName.trim()
-              : null,
-            seriesName: editingDraft.seriesName?.trim()
-              ? editingDraft.seriesName.trim()
-              : null,
+            speakerName: editingDraft.speakerName?.trim() ? editingDraft.speakerName.trim() : null,
+            seriesName: editingDraft.seriesName?.trim() ? editingDraft.seriesName.trim() : null,
             labels: editingDraft.labels,
             visibility: editingDraft.visibility,
             targets: editingDraft.targets,
@@ -430,9 +422,7 @@ export default function UploadsPage() {
             speakerName: creatingDraft.speakerName?.trim()
               ? creatingDraft.speakerName.trim()
               : null,
-            seriesName: creatingDraft.seriesName?.trim()
-              ? creatingDraft.seriesName.trim()
-              : null,
+            seriesName: creatingDraft.seriesName?.trim() ? creatingDraft.seriesName.trim() : null,
             labels: creatingDraft.labels,
             visibility: creatingDraft.visibility,
             targets: creatingDraft.targets,
@@ -570,24 +560,10 @@ export default function UploadsPage() {
     router.replace(q ? `${pathname}?${q}` : pathname);
   }, [searchParams, creatingDraft, isOpeningCreate, openExistingCreateDraft, pathname, router]);
 
-  const handleCloseCreateModal = useCallback(async () => {
+  /** Closes the create modal, deleting the backing draft first when a never-saved session ends. */
+  const finishCloseCreateModal = useCallback(async () => {
     if (creatingDraft?.id) {
       if (!createDraftSaved && shouldDeleteCreateDraftOnCancelRef.current) {
-        const baselineTargets = createModalBaselineTargetsRef.current;
-        const hasTargetsChanged =
-          baselineTargets !== null && !draftTargetsEqual(creatingDraft.targets, baselineTargets);
-        const hasMeaningful =
-          creatingDraft.title.trim() !== '' ||
-          creatingDraft.description.trim() !== '' ||
-          creatingDraft.tags.length > 0 ||
-          Boolean(creatingDraft.thumbnailR2Key || creatingDraft.thumbnailPreviewUrl) ||
-          hasTargetsChanged;
-        if (hasMeaningful) {
-          const ok = window.confirm(
-            'Discard draft? Unsaved changes will be lost and this draft will be deleted.'
-          );
-          if (!ok) return;
-        }
         try {
           const res = await fetch(`/api/drafts/${creatingDraft.id}`, { method: 'DELETE' });
           if (!res.ok) {
@@ -607,6 +583,37 @@ export default function UploadsPage() {
     setCreatingDraft(null);
     setCreateDraftSaved(false);
   }, [creatingDraft, createDraftSaved, loadDrafts]);
+
+  const handleCloseCreateModal = useCallback(async () => {
+    if (creatingDraft?.id && !createDraftSaved && shouldDeleteCreateDraftOnCancelRef.current) {
+      const baselineTargets = createModalBaselineTargetsRef.current;
+      const hasTargetsChanged =
+        baselineTargets !== null && !draftTargetsEqual(creatingDraft.targets, baselineTargets);
+      const hasMeaningful =
+        creatingDraft.title.trim() !== '' ||
+        creatingDraft.description.trim() !== '' ||
+        creatingDraft.tags.length > 0 ||
+        Boolean(creatingDraft.thumbnailR2Key || creatingDraft.thumbnailPreviewUrl) ||
+        hasTargetsChanged;
+      if (hasMeaningful) {
+        // Unsaved work would be lost: ask first via the discard confirmation modal.
+        setShowDiscardConfirm(true);
+        return;
+      }
+    }
+
+    await finishCloseCreateModal();
+  }, [creatingDraft, createDraftSaved, finishCloseCreateModal]);
+
+  const handleConfirmDiscardDraft = useCallback(async () => {
+    setIsDiscarding(true);
+    try {
+      await finishCloseCreateModal();
+    } finally {
+      setIsDiscarding(false);
+      setShowDiscardConfirm(false);
+    }
+  }, [finishCloseCreateModal]);
 
   const hasDrafts = drafts.length > 0;
   const headingDescription = useMemo(
@@ -735,6 +742,31 @@ export default function UploadsPage() {
         onUploadComplete={loadDrafts}
         onDelete={handleDeleteDraftById}
         isSaving={isSavingEdit}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteDraft !== null}
+        title="Delete draft?"
+        description={`This will permanently delete "${
+          pendingDeleteDraft?.title.trim() || 'Untitled draft'
+        }". This cannot be undone.`}
+        confirmLabel="Delete draft"
+        pendingLabel="Deleting…"
+        isPending={pendingDeleteDraft !== null && isDeletingId === pendingDeleteDraft.id}
+        onConfirm={handleConfirmDeleteDraft}
+        onCancel={() => setPendingDeleteDraft(null)}
+      />
+
+      <ConfirmDialog
+        open={showDiscardConfirm}
+        title="Discard draft?"
+        description="Unsaved changes will be lost and this draft will be deleted."
+        confirmLabel="Discard"
+        pendingLabel="Discarding…"
+        cancelLabel="Keep editing"
+        isPending={isDiscarding}
+        onConfirm={handleConfirmDiscardDraft}
+        onCancel={() => setShowDiscardConfirm(false)}
       />
     </div>
   );

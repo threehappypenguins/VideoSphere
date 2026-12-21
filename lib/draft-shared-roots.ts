@@ -3,28 +3,15 @@
  * overrides when overrides are active (dormant-template model).
  */
 
-import {
-  resolveDraftDateForStorage,
-  type ResolveDraftDateInput,
-} from '@/lib/draft-date';
-import {
-  resolveDraftSeriesNameForStorage,
-  type ResolveDraftSeriesInput,
-} from '@/lib/draft-series';
+import { resolveDraftDateForStorage, type ResolveDraftDateInput } from '@/lib/draft-date';
+import { resolveDraftSeriesNameForStorage, type ResolveDraftSeriesInput } from '@/lib/draft-series';
 import {
   resolveDraftSpeakerNameForStorage,
   type ResolveDraftSpeakerInput,
 } from '@/lib/draft-speaker';
 import { DRAFT_THUMBNAIL_PLATFORM_ORDER } from '@/lib/draft-thumbnail';
-import {
-  resolveDraftTitleForStorage,
-  type ResolveDraftTitleInput,
-} from '@/lib/draft-title';
-import type {
-  ConnectedAccountPlatform,
-  DraftPlatforms,
-  PlatformUploadVisibility,
-} from '@/types';
+import { resolveDraftTitleForStorage, type ResolveDraftTitleInput } from '@/lib/draft-title';
+import type { ConnectedAccountPlatform, DraftPlatforms, PlatformUploadVisibility } from '@/types';
 
 /**
  * Platforms that may store description overrides, in stable order for
@@ -207,8 +194,7 @@ export function resolveSharedRootsForStorage(input: ResolveSharedRootsInput): Re
     if (key === undefined || key === null) continue;
     thumbnailR2Key = key === '' ? undefined : key;
     const type = fields.thumbnailContentTypeOverride;
-    thumbnailContentType =
-      type === undefined || type === null || type === '' ? undefined : type;
+    thumbnailContentType = type === undefined || type === null || type === '' ? undefined : type;
     break;
   }
 
@@ -246,9 +232,7 @@ export function clearStaleSermonAudioDisplayTitle(
   if (!sa?.displayTitle?.trim()) return platforms;
 
   const effectiveTitle =
-    sa.titleOverride !== undefined && sa.titleOverride !== null
-      ? sa.titleOverride
-      : sharedTitle;
+    sa.titleOverride !== undefined && sa.titleOverride !== null ? sa.titleOverride : sharedTitle;
   if (effectiveTitle.trim().length > SERMON_AUDIO_SHORT_TITLE_THRESHOLD) {
     return platforms;
   }

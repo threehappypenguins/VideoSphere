@@ -543,9 +543,7 @@ export async function updateDraft(id: string, input: UpdateDraftInput): Promise<
     visibility: resolved.visibility,
     platforms: resolved.platforms,
     backupNaming,
-    ...(resolved.thumbnailR2Key !== undefined
-      ? { thumbnailR2Key: resolved.thumbnailR2Key }
-      : {}),
+    ...(resolved.thumbnailR2Key !== undefined ? { thumbnailR2Key: resolved.thumbnailR2Key } : {}),
     ...(resolved.thumbnailContentType !== undefined
       ? { thumbnailContentType: resolved.thumbnailContentType }
       : {}),

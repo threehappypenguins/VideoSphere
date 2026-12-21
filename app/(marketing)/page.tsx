@@ -12,7 +12,7 @@ import { isFirstRunSetupPending } from '@/lib/auth/first-run-setup';
 export const metadata: Metadata = {
   title: 'VideoSphere — Upload Once, Distribute Everywhere',
   description:
-    'VideoSphere lets video creators upload once and distribute to YouTube, Vimeo, and more — with AI-generated metadata and centralized performance tracking.',
+    'VideoSphere lets video creators upload once and distribute to YouTube, Vimeo, and more — with reusable metadata drafts and centralized performance tracking.',
 };
 
 /**
@@ -76,33 +76,6 @@ export default async function HomePage() {
               <p className="mt-2 text-sm text-muted-foreground">
                 Publish your video to YouTube, Vimeo, and other platforms simultaneously. One
                 upload, zero repetition — reach every audience without the extra effort.
-              </p>
-            </div>
-
-            {/* Feature Card 2 */}
-            <div className="w-full rounded-xl border border-border bg-background p-8 md:w-[48%] lg:w-[31%]">
-              <div
-                className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-2xl"
-                aria-hidden
-              >
-                <svg
-                  className="h-6 w-6 text-primary"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
-                  />
-                </svg>
-              </div>
-              <h3 className="text-lg font-semibold text-foreground">AI-Generated Metadata</h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Let AI draft your titles, descriptions, and tags automatically. Override or
-                fine-tune per platform so your content is always optimised for each audience.
               </p>
             </div>
 
