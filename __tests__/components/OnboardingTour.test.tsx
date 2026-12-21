@@ -196,6 +196,51 @@ describe('OnboardingTour', () => {
     });
   });
 
+  it('continues from the draft steps to livestreams and translation before completing', async () => {
+    render(<OnboardingTour />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+    });
+
+    // Advance through dashboard, connections, uploads and draft steps to draft-save (index 8).
+    for (let i = 0; i < 8; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    }
+    expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('8');
+    expect(mockNav.pathname).toBe('/dashboard/uploads');
+
+    // Leaving the draft step navigates to livestreams instead of finishing the tour.
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    await waitFor(() => {
+      expect(mockNav.pathname).toBe('/dashboard/livestreams');
+    });
+    expect(mockNav.searchParams.get('onboardingFlow')).toBe('true');
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('9');
+    });
+    expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+
+    // livestreams-new-button -> translation-nav-link (same page).
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('10');
+
+    // translation-nav-link -> translation page, then translation-overview.
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    expect(mockNav.pathname).toBe('/dashboard/translation');
+    await waitFor(() => {
+      expect(screen.getByTestId('joyride-step-index')).toHaveTextContent('11');
+    });
+    expect(markCompletedMock).not.toHaveBeenCalled();
+
+    // Finishing the last step completes onboarding.
+    markCompletedMock.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+    await waitFor(() => {
+      expect(markCompletedMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('recovers from missing target by advancing after timeout', async () => {
     render(<OnboardingTour />);
 

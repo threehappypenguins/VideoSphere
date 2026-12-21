@@ -1109,7 +1109,7 @@ export function TranslationConfigClient() {
 
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <header className="space-y-2">
+      <header className="space-y-2" data-tour="translation-overview">
         <h1 className="text-3xl font-bold tracking-tight text-foreground">
           Live audio translation
         </h1>

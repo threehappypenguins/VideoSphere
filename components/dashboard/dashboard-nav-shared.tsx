@@ -42,6 +42,8 @@ export const DASHBOARD_NAV_ITEMS: DashboardNavItem[] = [
     label: 'Translation',
     href: '/dashboard/translation',
     exact: false,
+    tourIdDesktop: 'translation-nav-link-desktop',
+    tourIdMobile: 'translation-nav-link-mobile',
   },
 ];
 
