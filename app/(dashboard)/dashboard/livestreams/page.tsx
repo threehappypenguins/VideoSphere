@@ -552,6 +552,7 @@ export default function LivestreamsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            data-tour="livestreams-new-button"
             onClick={() => {
               void handleNewLivestream();
             }}

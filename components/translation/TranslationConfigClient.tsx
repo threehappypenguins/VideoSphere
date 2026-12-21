@@ -1058,8 +1058,43 @@ export function TranslationConfigClient() {
     }
   }
 
+  // The header is rendered in both the loading and loaded states (same position in the tree,
+  // so React keeps the same DOM node). The onboarding tour targets it, and a header that only
+  // appears after the channel request resolves would make the tour's final step look missing.
+  const translationHeader = (
+    <header className="space-y-2" data-tour="translation-overview">
+      <h1 className="text-3xl font-bold tracking-tight text-foreground">Live audio translation</h1>
+      <p className="text-muted-foreground text-shadow-bg">
+        Your keys stay on your account. Choose streaming ASR (Deepgram, AssemblyAI, Gladia,
+        Speechmatics, Modulate, ElevenLabs, or Soniox). Soniox includes translation — other STT
+        providers need a separate caption translation backend (OpenRouter, Groq chat, or Google
+        Cloud). A channel is created only when you configure AI.
+      </p>
+      {loading ? (
+        <p className="text-sm text-muted-foreground text-shadow-bg">
+          Loading translation settings…
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-2 text-sm">
+          <span
+            className={`rounded-md border border-border px-2 py-1 ${channel?.translationReady ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-background text-muted-foreground'}`}
+          >
+            {channel?.translationReady ? 'Translation ready' : 'Translation not configured'}
+          </span>
+          {channel?.translationReady ? (
+            <span
+              className={`rounded-md border border-border px-2 py-1 ${channel.listenReady ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-background text-muted-foreground'}`}
+            >
+              {channel.listenReady ? 'Listen ready' : 'Listen not configured'}
+            </span>
+          ) : null}
+        </div>
+      )}
+    </header>
+  );
+
   if (loading) {
-    return <p className="text-muted-foreground text-shadow-bg">Loading translation settings…</p>;
+    return <div className="mx-auto w-full max-w-3xl">{translationHeader}</div>;
   }
 
   const hasOpenRouter = channel?.hasOpenRouterKey ?? false;
@@ -1109,31 +1144,7 @@ export function TranslationConfigClient() {
 
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <header className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">
-          Live audio translation
-        </h1>
-        <p className="text-muted-foreground text-shadow-bg">
-          Your keys stay on your account. Choose streaming ASR (Deepgram, AssemblyAI, Gladia,
-          Speechmatics, Modulate, ElevenLabs, or Soniox). Soniox includes translation — other STT
-          providers need a separate caption translation backend (OpenRouter, Groq chat, or Google
-          Cloud). A channel is created only when you configure AI.
-        </p>
-        <div className="flex flex-wrap gap-2 text-sm">
-          <span
-            className={`rounded-md border border-border px-2 py-1 ${channel?.translationReady ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-background text-muted-foreground'}`}
-          >
-            {channel?.translationReady ? 'Translation ready' : 'Translation not configured'}
-          </span>
-          {channel?.translationReady ? (
-            <span
-              className={`rounded-md border border-border px-2 py-1 ${channel.listenReady ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-background text-muted-foreground'}`}
-            >
-              {channel.listenReady ? 'Listen ready' : 'Listen not configured'}
-            </span>
-          ) : null}
-        </div>
-      </header>
+      {translationHeader}
 
       {channel?.translationReady ? (
         <section className={sectionClassName}>

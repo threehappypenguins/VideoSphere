@@ -35,7 +35,52 @@ const WAIT_FOR_TARGET_STEP_IDS = new Set([
   'draft-title-input',
   'draft-upload-section',
   'draft-save',
+  'livestreams-new-button',
+  'translation-nav-link',
+  'translation-overview',
 ]);
+/**
+ * Steps that open a new page. Going back would land on a step whose target lives
+ * on the previous page (e.g. inside the draft modal, or the livestreams page's
+ * "New livestream" button while on the translation page), so Back is hidden.
+ */
+const NO_BACK_STEP_IDS = new Set(['livestreams-new-button', 'translation-overview']);
+/** Pages (besides `/dashboard`) where the tour runs when `?onboardingFlow=true` is present. */
+const ONBOARDING_FLOW_PATHS = new Set([
+  '/profile/connections',
+  '/dashboard/uploads',
+  '/dashboard/livestreams',
+  '/dashboard/translation',
+]);
+
+/**
+ * Builds a function target that picks the visible nav element for a dashboard
+ * section: the mobile drawer link, the mobile "sections" trigger, or the desktop
+ * sidebar link, in that order of visibility.
+ * @param navTourPrefix - Prefix of the `data-tour` ids, e.g. `uploads-nav-link`.
+ * @returns Function resolving the element Joyride should spotlight.
+ */
+function createVisibleNavTarget(navTourPrefix: string): () => HTMLElement | null {
+  return () => {
+    const mobileLink = document.querySelector<HTMLElement>(`[data-tour="${navTourPrefix}-mobile"]`);
+    const mobileSectionsTrigger = document.querySelector<HTMLElement>(
+      '[data-tour="dashboard-sections-trigger-mobile"]'
+    );
+    const desktop = document.querySelector<HTMLElement>(`[data-tour="${navTourPrefix}-desktop"]`);
+    if (mobileLink && mobileLink.offsetParent !== null) return mobileLink;
+    if (mobileSectionsTrigger && mobileSectionsTrigger.offsetParent !== null) {
+      return mobileSectionsTrigger;
+    }
+    if (desktop && desktop.offsetParent !== null) return desktop;
+    return mobileLink ?? mobileSectionsTrigger ?? desktop ?? null;
+  };
+}
+
+/** Steps whose target is a dashboard nav link, keyed by step id → `data-tour` id prefix. */
+const NAV_LINK_STEP_TOUR_PREFIXES: Record<string, string> = {
+  'uploads-nav-link': 'uploads-nav-link',
+  'translation-nav-link': 'translation-nav-link',
+};
 const DEFAULT_TARGET_NOT_FOUND_MAX_RETRIES = 10;
 const TARGET_NOT_FOUND_FALLBACK_TIMEOUT_MS = 8000;
 const TARGET_NOT_FOUND_MAX_RETRIES_BY_STEP_ID: Partial<Record<string, number>> = {
@@ -98,7 +143,7 @@ function TourTooltip({
         </button>
 
         <div className="flex items-center gap-2">
-          {index > 0 ? (
+          {index > 0 && !NO_BACK_STEP_IDS.has(step.id ?? '') ? (
             <button
               {...backProps}
               className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
@@ -145,6 +190,14 @@ export function OnboardingTour() {
   const targetNotFoundRetryCountsRef = useRef<Record<string, number>>({});
   const targetNotFoundTimeoutsRef = useRef<Record<string, number>>({});
   const hasCompletionStartedRef = useRef(false);
+  const hasLeftDraftStepRef = useRef(false);
+  /**
+   * Bumped whenever the tour completes or a new draft-step exit starts. An in-flight
+   * draft-step exit that sees a changed value must not navigate to livestreams.
+   */
+  const draftStepExitAttemptRef = useRef(0);
+  /** Result of the in-flight `markCompleted()` save, or `null` when none is pending. */
+  const completionPersistenceRef = useRef<Promise<boolean> | null>(null);
   const pendingNavigationStepAdvanceRef = useRef<number | null>(null);
   const lastPathnameRef = useRef(pathname);
 
@@ -157,23 +210,16 @@ export function OnboardingTour() {
     () => shouldReplay || shouldAutoRun || hasReplayStarted,
     [hasReplayStarted, shouldAutoRun, shouldReplay]
   );
-  const isConnectionsWithFlow = useMemo(
-    () => pathname === '/profile/connections' && hasOnboardingFlow,
-    [hasOnboardingFlow, pathname]
-  );
-  const isUploadsWithFlow = useMemo(
-    () => pathname === '/dashboard/uploads' && hasOnboardingFlow,
+  const isFlowRouteWithFlow = useMemo(
+    () => ONBOARDING_FLOW_PATHS.has(pathname) && hasOnboardingFlow,
     [hasOnboardingFlow, pathname]
   );
   const run = useMemo(
-    () =>
-      isReady &&
-      isOnboarding &&
-      (pathname === '/dashboard' || isConnectionsWithFlow || isUploadsWithFlow),
-    [isReady, isOnboarding, isConnectionsWithFlow, isUploadsWithFlow, pathname]
+    () => isReady && isOnboarding && (pathname === '/dashboard' || isFlowRouteWithFlow),
+    [isReady, isOnboarding, isFlowRouteWithFlow, pathname]
   );
 
-  // Override the uploads-nav-link step with a function target that picks the
+  // Override the nav-link steps (uploads, translation) with a function target that picks the
   // visible element. A CSS comma-selector uses DOM order, which always returns
   // the desktop sidebar link first — even on mobile where it lives inside a
   // `display:none` aside (zero bounding rect → Joyride raises the overlay but
@@ -184,27 +230,9 @@ export function OnboardingTour() {
   const tourSteps = useMemo<StepWithFnTarget[]>(
     () =>
       onboardingSteps.map((step) => {
-        if (step.id !== 'uploads-nav-link') return step;
-        return {
-          ...step,
-          target: (): HTMLElement | null => {
-            const mobileUploads = document.querySelector<HTMLElement>(
-              '[data-tour="uploads-nav-link-mobile"]'
-            );
-            const mobileSectionsTrigger = document.querySelector<HTMLElement>(
-              '[data-tour="dashboard-sections-trigger-mobile"]'
-            );
-            const desktop = document.querySelector<HTMLElement>(
-              '[data-tour="uploads-nav-link-desktop"]'
-            );
-            if (mobileUploads && mobileUploads.offsetParent !== null) return mobileUploads;
-            if (mobileSectionsTrigger && mobileSectionsTrigger.offsetParent !== null) {
-              return mobileSectionsTrigger;
-            }
-            if (desktop && desktop.offsetParent !== null) return desktop;
-            return mobileUploads ?? mobileSectionsTrigger ?? desktop ?? null;
-          },
-        };
+        const navTourPrefix = step.id ? NAV_LINK_STEP_TOUR_PREFIXES[step.id] : undefined;
+        if (!navTourPrefix) return step;
+        return { ...step, target: createVisibleNavTarget(navTourPrefix) };
       }),
     []
   );
@@ -215,12 +243,23 @@ export function OnboardingTour() {
     }
 
     hasCompletionStartedRef.current = true;
-    const wasPersisted = await markCompleted();
+    // Expose the in-flight save so a draft-step exit whose cleanup finishes first can wait for
+    // the outcome instead of racing ahead to livestreams.
+    const persistence = markCompleted();
+    completionPersistenceRef.current = persistence;
+    const wasPersisted = await persistence;
+    completionPersistenceRef.current = null;
     if (!wasPersisted) {
       hasCompletionStartedRef.current = false;
       toast.error('Could not save onboarding progress. Please click Finish again.');
       return;
     }
+
+    // Completion is persisted: cancel any draft-step exit still waiting on its cleanup request
+    // so it cannot navigate to livestreams after (and override) the completion redirect. This
+    // must happen only after a successful save; if saving fails the tour carries on, and a
+    // pending draft-step exit still has to move the user forward.
+    draftStepExitAttemptRef.current += 1;
 
     targetNotFoundRetryCountsRef.current = {};
     Object.values(targetNotFoundTimeoutsRef.current).forEach((timeoutId) => {
@@ -245,6 +284,7 @@ export function OnboardingTour() {
   useEffect(() => {
     if (!run) {
       hasCompletionStartedRef.current = false;
+      draftStepExitAttemptRef.current += 1;
       targetNotFoundRetryCountsRef.current = {};
       Object.values(targetNotFoundTimeoutsRef.current).forEach((timeoutId) => {
         window.clearTimeout(timeoutId);
@@ -286,7 +326,6 @@ export function OnboardingTour() {
       const eventIndex = typeof index === 'number' ? index : stepIndex;
       const currentStep = step ?? onboardingSteps[eventIndex];
       const currentStepId = String(currentStep?.id ?? '');
-
       if (type === EVENTS.TARGET_NOT_FOUND) {
         const missingStepId = currentStepId;
         const isLastStep = eventIndex >= onboardingSteps.length - 1;
@@ -297,8 +336,20 @@ export function OnboardingTour() {
           return;
         }
 
+        // The "Connect" button only exists while YouTube is not connected. Once the
+        // connections page has rendered its platform rows, a missing button will never
+        // appear, and Joyride emits target-not-found only once, so skip the step now
+        // instead of waiting on retries that never come.
+        const isConnectButtonPermanentlyMissing =
+          missingStepId === 'first-connect-button' &&
+          document.querySelector('[data-platform]') !== null;
+
         // Block async/modal steps briefly so they can mount, but never stall forever.
-        if (missingStepId && WAIT_FOR_TARGET_STEP_IDS.has(missingStepId)) {
+        if (
+          missingStepId &&
+          !isConnectButtonPermanentlyMissing &&
+          WAIT_FOR_TARGET_STEP_IDS.has(missingStepId)
+        ) {
           const maxRetries =
             TARGET_NOT_FOUND_MAX_RETRIES_BY_STEP_ID[missingStepId] ??
             DEFAULT_TARGET_NOT_FOUND_MAX_RETRIES;
@@ -379,6 +430,56 @@ export function OnboardingTour() {
           return;
         }
 
+        // When advancing from the last draft step, discard the practice draft (closing
+        // its modal by leaving the page) and continue on the livestreams page.
+        if (
+          type === EVENTS.STEP_AFTER &&
+          action !== ACTIONS.PREV &&
+          currentStepId === 'draft-save'
+        ) {
+          if (hasLeftDraftStepRef.current) return;
+          hasLeftDraftStepRef.current = true;
+          draftStepExitAttemptRef.current += 1;
+          const exitAttempt = draftStepExitAttemptRef.current;
+          const nextStep = Math.max(0, Math.min(eventIndex + 1, onboardingSteps.length - 1));
+          void (async () => {
+            try {
+              await cleanupOnboardingDraft();
+            } finally {
+              hasLeftDraftStepRef.current = false;
+            }
+            // The tour was skipped/closed while the cleanup request was pending. Wait for the
+            // completion save: if it succeeds the completion redirect takes over, and if it
+            // fails the tour carries on, so this exit still has to move the user forward.
+            const pendingCompletion = completionPersistenceRef.current;
+            if (pendingCompletion && (await pendingCompletion)) return;
+            // Completed, torn down, or superseded by a newer exit attempt.
+            if (exitAttempt !== draftStepExitAttemptRef.current) return;
+            pendingNavigationStepAdvanceRef.current = nextStep;
+            router.push('/dashboard/livestreams?onboardingFlow=true');
+          })();
+          return;
+        }
+
+        // When advancing from the translation sidebar link, navigate to the translation page.
+        if (
+          type === EVENTS.STEP_AFTER &&
+          action !== ACTIONS.PREV &&
+          currentStepId === 'translation-nav-link'
+        ) {
+          const nextStep = Math.max(0, Math.min(eventIndex + 1, onboardingSteps.length - 1));
+          // Already on the translation page (e.g. reached via browser history): no pathname
+          // change will follow, so advance directly instead of waiting for one.
+          if (pathname === '/dashboard/translation') {
+            setStepIndex(nextStep);
+            return;
+          }
+          router.push('/dashboard/translation?onboardingFlow=true');
+          // Queue step advance to happen after navigation completes
+          pendingNavigationStepAdvanceRef.current = nextStep;
+          return;
+        }
+
         // When advancing from create-draft button step, auto-click it to open the modal.
         if (
           type === EVENTS.STEP_AFTER &&
@@ -407,8 +508,10 @@ export function OnboardingTour() {
       }
     },
     [
+      cleanupOnboardingDraft,
       clearTargetNotFoundTimer,
       hasReplayStarted,
+      pathname,
       router,
       shouldReplay,
       stepIndex,
@@ -428,11 +531,7 @@ export function OnboardingTour() {
     router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname);
   }, [hasReplayStarted, isReady, pathname, router, searchParams, shouldReplay]);
 
-  if (
-    pathname !== '/dashboard' &&
-    pathname !== '/profile/connections' &&
-    pathname !== '/dashboard/uploads'
-  ) {
+  if (pathname !== '/dashboard' && !ONBOARDING_FLOW_PATHS.has(pathname)) {
     return null;
   }
 

@@ -16,8 +16,11 @@ function OnboardingTourGateContent() {
   // Keep this predicate aligned with OnboardingTour route/query checks.
   const isOnboardingRoute =
     pathname === '/dashboard' ||
-    (pathname === '/dashboard/uploads' && searchParams.has('onboardingFlow')) ||
-    (pathname === '/profile/connections' && searchParams.has('onboardingFlow'));
+    ((pathname === '/dashboard/uploads' ||
+      pathname === '/profile/connections' ||
+      pathname === '/dashboard/livestreams' ||
+      pathname === '/dashboard/translation') &&
+      searchParams.has('onboardingFlow'));
   if (!isOnboardingRoute) return null;
 
   return <OnboardingTour />;

@@ -432,6 +432,8 @@ interface ConnectionPlatformRowProps {
   platform: ConnectedAccountPlatform;
   account: ConnectedAccountPublic | undefined;
   openGoogleDriveBackupSetup?: boolean;
+  /** Marks this row as the onboarding tour's "connect a platform" target. */
+  isOnboardingConnectTarget?: boolean;
 }
 
 /**
@@ -443,6 +445,7 @@ function ConnectionPlatformRow({
   platform,
   account,
   openGoogleDriveBackupSetup = false,
+  isOnboardingConnectTarget = false,
 }: ConnectionPlatformRowProps) {
   const meta = PLATFORM_META[platform];
   const status = resolveConnectionStatus(account);
@@ -474,6 +477,7 @@ function ConnectionPlatformRow({
   return (
     <div
       data-platform={platform}
+      {...(isOnboardingConnectTarget ? { 'data-tour': 'first-connect-button' } : {})}
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-border bg-background p-5"
     >
       <div className="flex min-w-0 items-center gap-4">
@@ -617,11 +621,7 @@ function ConnectionPlatformRow({
           />
         </div>
       ) : meta.connectHref ? (
-        <ConnectButton
-          href={meta.connectHref}
-          label="Connect"
-          {...(platform === 'youtube' ? { 'data-tour': 'first-connect-button' } : {})}
-        />
+        <ConnectButton href={meta.connectHref} label="Connect" />
       ) : platform === 'sftp' ? (
         <SftpConnectButton label="Connect" />
       ) : platform === 'smb' ? (
@@ -658,6 +658,12 @@ export default async function ConnectionsPage({ searchParams }: PageProps) {
 
   const sortedVideoPlatforms = sortPlatformsInSection(VIDEO_PLATFORMS, accounts);
   const sortedBackupPlatforms = sortPlatformsInSection(BACKUP_PLATFORMS, accounts);
+
+  // Onboarding spotlights the topmost video platform that has no connection yet.
+  // If every video platform is connected, no row is marked and the tour skips the step.
+  const onboardingConnectPlatform = sortedVideoPlatforms.find(
+    (platform) => !accounts.some((a) => a.platform === platform)
+  );
 
   return (
     <div className="px-4 py-10 sm:px-6 lg:px-8">
@@ -746,6 +752,7 @@ export default async function ConnectionsPage({ searchParams }: PageProps) {
                 <ConnectionPlatformRow
                   key={platform}
                   platform={platform}
+                  isOnboardingConnectTarget={platform === onboardingConnectPlatform}
                   account={accounts.find((a) => a.platform === platform)}
                 />
               ))}
