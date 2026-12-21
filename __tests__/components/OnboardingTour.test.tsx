@@ -329,6 +329,79 @@ describe('OnboardingTour', () => {
     });
   });
 
+  describe('draft cleanup finishing before the completion save settles', () => {
+    let resolveDraftCleanup: () => void;
+    let resolveCompletionSave: (persisted: boolean) => void;
+
+    /** Advances to draft-save, leaves it, then skips the tour while both requests are pending. */
+    async function skipWhileCleanupAndSavePending() {
+      // Only the draft-step exit's cleanup is held open; the completion path's cleanup resolves.
+      cleanupDraftMock
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveDraftCleanup = resolve;
+            })
+        )
+        .mockResolvedValue(undefined);
+      markCompletedMock.mockImplementation(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveCompletionSave = resolve;
+          })
+      );
+
+      render(<OnboardingTour />);
+      await waitFor(() => {
+        expect(screen.getByTestId('joyride-run-state')).toHaveTextContent('true');
+      });
+
+      for (let i = 0; i < 8; i += 1) {
+        fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Advance Step' }));
+      expect(cleanupDraftMock).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss Tour' }));
+      await waitFor(() => {
+        expect(markCompletedMock).toHaveBeenCalledTimes(1);
+      });
+
+      // The draft cleanup finishes first, while the completion save is still in flight.
+      await act(async () => {
+        resolveDraftCleanup();
+      });
+    }
+
+    it('waits for the save instead of navigating to livestreams, then lets completion win', async () => {
+      await skipWhileCleanupAndSavePending();
+      expect(mockNav.history).not.toContain('/dashboard/livestreams');
+
+      await act(async () => {
+        resolveCompletionSave(true);
+      });
+
+      await waitFor(() => {
+        expect(mockNav.pathname).toBe('/dashboard');
+      });
+      expect(mockNav.history).not.toContain('/dashboard/livestreams');
+    });
+
+    it('navigates to livestreams once the save is known to have failed', async () => {
+      await skipWhileCleanupAndSavePending();
+      expect(mockNav.history).not.toContain('/dashboard/livestreams');
+
+      await act(async () => {
+        resolveCompletionSave(false);
+      });
+
+      await waitFor(() => {
+        expect(mockNav.pathname).toBe('/dashboard/livestreams');
+      });
+      expect(toastErrorMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('advances from translation-nav-link when already on the translation page', async () => {
     render(<OnboardingTour />);
 

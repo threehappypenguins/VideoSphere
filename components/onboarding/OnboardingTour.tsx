@@ -196,6 +196,8 @@ export function OnboardingTour() {
    * draft-step exit that sees a changed value must not navigate to livestreams.
    */
   const draftStepExitAttemptRef = useRef(0);
+  /** Result of the in-flight `markCompleted()` save, or `null` when none is pending. */
+  const completionPersistenceRef = useRef<Promise<boolean> | null>(null);
   const pendingNavigationStepAdvanceRef = useRef<number | null>(null);
   const lastPathnameRef = useRef(pathname);
 
@@ -241,7 +243,12 @@ export function OnboardingTour() {
     }
 
     hasCompletionStartedRef.current = true;
-    const wasPersisted = await markCompleted();
+    // Expose the in-flight save so a draft-step exit whose cleanup finishes first can wait for
+    // the outcome instead of racing ahead to livestreams.
+    const persistence = markCompleted();
+    completionPersistenceRef.current = persistence;
+    const wasPersisted = await persistence;
+    completionPersistenceRef.current = null;
     if (!wasPersisted) {
       hasCompletionStartedRef.current = false;
       toast.error('Could not save onboarding progress. Please click Finish again.');
@@ -441,7 +448,12 @@ export function OnboardingTour() {
             } finally {
               hasLeftDraftStepRef.current = false;
             }
-            // The tour was skipped/closed/completed while the cleanup request was pending.
+            // The tour was skipped/closed while the cleanup request was pending. Wait for the
+            // completion save: if it succeeds the completion redirect takes over, and if it
+            // fails the tour carries on, so this exit still has to move the user forward.
+            const pendingCompletion = completionPersistenceRef.current;
+            if (pendingCompletion && (await pendingCompletion)) return;
+            // Completed, torn down, or superseded by a newer exit attempt.
             if (exitAttempt !== draftStepExitAttemptRef.current) return;
             pendingNavigationStepAdvanceRef.current = nextStep;
             router.push('/dashboard/livestreams?onboardingFlow=true');
