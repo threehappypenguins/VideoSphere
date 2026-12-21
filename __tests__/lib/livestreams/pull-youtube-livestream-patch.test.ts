@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLivestreamPatchFromYouTubeMetadata } from '@/lib/livestreams/pull-youtube-livestream-patch';
+import {
+  buildLivestreamPatchFromYouTubeMetadata,
+  THUMBNAIL_UPLOAD_GRACE_MS,
+} from '@/lib/livestreams/pull-youtube-livestream-patch';
 import type { Livestream } from '@/types';
 
 function makeLivestream(overrides: Partial<Livestream> = {}): Livestream {
@@ -159,5 +162,46 @@ describe('buildLivestreamPatchFromYouTubeMetadata', () => {
     });
 
     expect(patch?.platformsPatch).toEqual({ youtube: { thumbnailUrl: nextUrl } });
+  });
+
+  describe('recently uploaded thumbnail', () => {
+    const uploadedAt = '2026-07-01T12:00:00.000Z';
+    const uploadedMs = Date.parse(uploadedAt);
+    const savedUrl = 'https://i9.ytimg.com/vi/abc/maxresdefault.jpg?sqp=SAVED';
+    const staleUrl = 'https://i9.ytimg.com/vi/abc/maxresdefault.jpg?sqp=STALE';
+
+    function pull(nowMs: number) {
+      const livestream = makeLivestream({
+        title: 'Same title',
+        description: 'Same description',
+        tags: [],
+        visibility: 'private',
+        scheduledStartTime: '2026-07-01T18:00:00.000Z',
+        youtubeLifecycleStatus: 'ready',
+        platforms: { youtube: { thumbnailUrl: savedUrl, thumbnailUpdatedAt: uploadedAt } },
+      });
+      return buildLivestreamPatchFromYouTubeMetadata(
+        livestream,
+        {
+          title: 'Same title',
+          description: 'Same description',
+          tags: [],
+          privacyStatus: 'private',
+          scheduledStartTime: '2026-07-01T18:00:00.000Z',
+          lifeCycleStatus: 'ready',
+          thumbnailUrl: staleUrl,
+        },
+        nowMs
+      );
+    }
+
+    it('keeps the uploaded thumbnail when YouTube still reports a different URL', () => {
+      expect(pull(uploadedMs + THUMBNAIL_UPLOAD_GRACE_MS - 1)).toBeNull();
+    });
+
+    it('accepts the YouTube thumbnail again once the grace window has passed', () => {
+      const patch = pull(uploadedMs + THUMBNAIL_UPLOAD_GRACE_MS);
+      expect(patch?.platformsPatch).toEqual({ youtube: { thumbnailUrl: staleUrl } });
+    });
   });
 });
