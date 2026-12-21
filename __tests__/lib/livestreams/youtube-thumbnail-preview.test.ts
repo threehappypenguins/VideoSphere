@@ -64,6 +64,31 @@ describe('getLivestreamListThumbnailUrl', () => {
     );
   });
 
+  it('never falls back to YouTube URLs for drafts', () => {
+    expect(
+      getLivestreamListThumbnailUrl({
+        ...baseLivestream,
+        status: 'draft',
+        youtubeBroadcastId: 'abc123',
+        platforms: {
+          youtube: {
+            thumbnailUrl: 'https://i.ytimg.com/vi/abc/hqdefault.jpg',
+          },
+        },
+      })
+    ).toBeUndefined();
+  });
+
+  it('uses the R2 preview for drafts', () => {
+    expect(
+      getLivestreamListThumbnailUrl({
+        ...baseLivestream,
+        status: 'draft',
+        thumbnailPreviewUrl: 'https://r2.example/draft.jpg',
+      })
+    ).toBe('https://r2.example/draft.jpg');
+  });
+
   it('falls back to the standard YouTube thumbnail for a broadcast id', () => {
     expect(
       getLivestreamListThumbnailUrl({

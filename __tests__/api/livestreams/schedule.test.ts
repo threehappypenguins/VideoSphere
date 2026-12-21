@@ -279,6 +279,23 @@ describe('POST /api/livestreams/[id]/schedule', () => {
     expect((await res.json()).message).toBe('This livestream has already been scheduled.');
   });
 
+  it('returns 502 without creating a YouTube broadcast when the stream key matches no live stream', async () => {
+    vi.mocked(listArmedYouTubeLivestreamsForUser).mockResolvedValue([]);
+    vi.mocked(findYouTubeLiveStreamIdByKey).mockResolvedValue({
+      ok: false,
+      details: 'No YouTube live stream matched the provided stream key.',
+    });
+
+    const res = await POST(makeScheduleRequest(), makeParams());
+    expect(res.status).toBe(502);
+    expect((await res.json()).message).toBe(
+      'No YouTube live stream matched the provided stream key.'
+    );
+    expect(scheduleYouTubeLiveBroadcast).not.toHaveBeenCalled();
+    expect(bindYouTubeBroadcastToStream).not.toHaveBeenCalled();
+    expect(updateLivestream).not.toHaveBeenCalled();
+  });
+
   it('syncs livestream metadata to YouTube after binding the broadcast', async () => {
     vi.mocked(listArmedYouTubeLivestreamsForUser).mockResolvedValue([]);
 

@@ -38,6 +38,7 @@ export function livestreamYouTubeThumbnailCacheKey(livestream: {
 
 /**
  * Resolves a thumbnail URL for livestream list rows (R2 preview, stored YouTube URL, or broadcast id fallback).
+ * Drafts have not been scheduled on YouTube, so they only ever use the R2 preview.
  * @param livestream - Livestream row from the API.
  * @returns Thumbnail image URL when one can be derived.
  */
@@ -45,6 +46,10 @@ export function getLivestreamListThumbnailUrl(livestream: Livestream): string | 
   const r2Preview = livestream.thumbnailPreviewUrl?.trim();
   if (r2Preview) {
     return r2Preview;
+  }
+
+  if (livestream.status === 'draft') {
+    return undefined;
   }
 
   const youtubeThumbnailUrl = livestream.platforms.youtube?.thumbnailUrl?.trim();
