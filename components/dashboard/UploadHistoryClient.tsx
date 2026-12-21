@@ -11,6 +11,7 @@ import type {
 } from '@/types';
 import { platformLabel } from '@/lib/ui/platform-label';
 import { isPlatformUploadRowActive } from '@/lib/uploads/status';
+import { UploadErrorMessage } from '@/components/uploads/UploadErrorMessage';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
 import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
@@ -330,7 +331,7 @@ export function UploadHistoryClient() {
                       Updated: {new Date(platform.updatedAt).toLocaleString()}
                     </p>
                     {platform.errorMessage ? (
-                      <p className="mt-1 text-xs text-red-600">{platform.errorMessage}</p>
+                      <UploadErrorMessage message={platform.errorMessage} className="mt-1" />
                     ) : null}
                     {needsReupload ? (
                       <p className="mt-2 text-xs font-medium text-amber-600">

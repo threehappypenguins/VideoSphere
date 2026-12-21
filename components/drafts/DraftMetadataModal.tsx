@@ -63,6 +63,7 @@ import {
   type MultipartPresignResponse,
   uploadPartWithRetry,
 } from '@/lib/uploads/browser-multipart-upload';
+import { UploadErrorMessage } from '@/components/uploads/UploadErrorMessage';
 import { UploadHistoryJobDiscard } from '@/components/uploads/UploadHistoryJobDiscard';
 import { UploadHistoryPlatformActions } from '@/components/uploads/UploadHistoryPlatformActions';
 import { UploadHistoryLetsChurchAttributionRetry } from '@/components/uploads/UploadHistoryLetsChurchAttributionRetry';
@@ -5616,7 +5617,10 @@ export function DraftMetadataModal({
                                 )
                               </p>
                               {platform.errorMessage ? (
-                                <p className="mt-1 text-xs text-red-600">{platform.errorMessage}</p>
+                                <UploadErrorMessage
+                                  message={platform.errorMessage}
+                                  className="mt-1"
+                                />
                               ) : null}
                               {needsReupload ? (
                                 <p className="mt-1 text-xs font-medium text-amber-600">
